@@ -408,6 +408,8 @@ a.rtab:hover{color:var(--ink)}
 .postlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 18px;margin-top:10px}
 .postrow{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .postrow .pname{font-size:13.5px}
+.pendlv{display:block;font-size:12px;color:var(--warn-ink)}
+.apprcame{font-size:12.5px;color:var(--green-ink);margin-top:2px}
 .postrow select{min-width:130px}
 .chip.abs{border-style:dashed}
 /* a group on a shift: tap to see who is in it and where they are posted */
@@ -1908,7 +1910,7 @@ function movesOn(key){
   return changesOn(key).filter(function(x){ return isMove(x.v); });
 }
 function effective(ms){
-  var key=iso(ms), duty={}, changed={}, extra={}, half={}, auto={}, lwp={}, refused={}, i;
+  var key=iso(ms), duty={}, changed={}, extra={}, half={}, auto={}, lwp={}, refused={}, pendLv={}, came={}, i;
   var all=everyone(ms);
   for(i=0;i<all.length;i++) duty[all[i]]=baseDuty(all[i],ms);
   var sw=swapsOn(key);
@@ -1929,6 +1931,14 @@ function effective(ms){
        absence only if the CMO's posting shows they did not come (below). */
     if (CFG.offFree && vacated==="OFF") continue;
     if(!isLive(lv[i].v)){ refused[r]=true; continue; }
+    /* JR roster (Dr Vivek, 1 Dec 2026): leave still awaiting HOD Sir's decision
+       keeps the JR on the CMO's posting list, so a JR who turns up can be
+       posted. A JR the CMO posted on that shift came on duty: present, and the
+       day is not charged as leave (see workedOnLeave). */
+    if (hasTeams()){
+      if (postingsOn(key, vacated)[r]){ came[r]=true; continue; }
+      if (EFF_RAW && isPending(lv[i].v)){ pendLv[r]=true; continue; }
+    }
     if (lv[i].v.half){ half[r]=true; if (isExcess(lv[i].id)) lwp[r]=true; continue; }   /* half a duty off: still on the shift */
     duty[r]="LEAVE";
     if (isExcess(lv[i].id)) lwp[r]=true;
@@ -1998,7 +2008,7 @@ function effective(ms){
       }
     });
   }
-  return {duty:duty, changed:changed, extra:extra, half:half, auto:auto, lwp:lwp, refused:refused, people:all};
+  return {duty:duty, changed:changed, extra:extra, half:half, auto:auto, lwp:lwp, refused:refused, pendLv:pendLv, came:came, people:all};
 }
 /* absences that come from a posted shift, shaped like the ones entered by hand */
 function autoAbsOn(key){
@@ -4498,6 +4508,13 @@ function renderApprovals(){
       row.appendChild(el("div","apprmail", gm ? "Confirmed by code from " + gm
         : (g.v.by && g.v.by !== g.v.resident ? "Entered by Dr " + title(g.v.by) : "Sent before email codes began")));
     }
+    if (g.kind === "leave" && hasTeams()){
+      /* the JR came after all: the CMO posted them on a day of this request */
+      var came0 = g.items.filter(function(x){ return workedOnLeave(g.v.resident, x.v.date); })
+        .map(function(x){ return fmt(msOf(x.v.date)); });
+      if (came0.length) row.appendChild(el("div","apprcame", "Came on duty on " + came0.join(", ")
+        + " - posted by the CMO, so not counted as leave."));
+    }
     if (g.kind === "leave" && hasTeams() && (HOD || MAAM)){
       var lb = leaveBalance(g.v.resident);
       var line = el("div","apprbal" + (lb.left < 0 ? " minus" : ""),
@@ -6153,7 +6170,12 @@ function postingEditor(key, wantSlot, onClose){
     var k = shiftSel.value, have = postingsOn(key, k);
     inSlot(eff, k).forEach(function(n){
       var r = el("div","postrow");
-      r.appendChild(el("span","pname","Dr " + title(n)));
+      var pn = el("span","pname","Dr " + title(n));
+      if (eff.pendLv && eff.pendLv[n])
+        pn.appendChild(el("span","pendlv"," leave awaiting approval - post only if on duty"));
+      else if (eff.came && eff.came[n])
+        pn.appendChild(el("span","pendlv"," applied for leave - came on duty"));
+      r.appendChild(pn);
       var s = document.createElement("select"); s.setAttribute("data-name", n);
       s.appendChild(opt("","— not posted —"));
       areasList().forEach(function(a){ s.appendChild(opt(a, a)); });
@@ -6176,7 +6198,8 @@ function postingEditor(key, wantSlot, onClose){
       var need = q[a] - (c[a] || 0);
       if (need <= 0) return;
       /* PG CMOs from other departments are posted in Green, not to the fixed places */
-      var pool = Object.keys(sels).filter(function(x){ return (!sels[x].value || sels[x].value === "Green") && !visitorOf(x); });
+      /* never a JR whose leave is still awaiting approval: the CMO posts them by hand, only if they came */
+      var pool = Object.keys(sels).filter(function(x){ return (!sels[x].value || sels[x].value === "Green") && !visitorOf(x) && !(eff.pendLv && eff.pendLv[x]); });
       pool.sort(function(x, y){
         var lx = lastIn(x, a, key), ly = lastIn(y, a, key);
         return lx === ly ? (x < y ? -1 : 1) : (lx < ly ? -1 : 1);
@@ -6184,7 +6207,7 @@ function postingEditor(key, wantSlot, onClose){
       pool.slice(0, need).forEach(function(x){ sels[x].value = a; });
       if (pool.length < need) short.push(a + " " + ((c[a] || 0) + pool.length) + " of " + q[a]);
     });
-    for (n in sels) if (!sels[n].value) sels[n].value = "Green";
+    for (n in sels) if (!sels[n].value && !(eff.pendLv && eff.pendLv[n])) sels[n].value = "Green";
     count();
     st.className = short.length ? "status bad" : "status";
     st.textContent = short.length ? "Not enough people for: " + short.join(", ") + "." : "Filled - check, change anyone you need to, then Save.";
@@ -6744,6 +6767,7 @@ function monthLeave(n, y, m, skipIds){
     var d = new Date(msOf(lv.date));
     if (d.getUTCFullYear() !== y || d.getUTCMonth() !== m) continue;
     if (CFG.offFree && baseDuty(n, msOf(lv.date)) === "OFF") continue;
+    if (workedOnLeave(n, lv.date)) continue;
     tot += leaveWeight(n, lv.date, lv.half);
   }
   return tot;
@@ -6826,6 +6850,16 @@ function nextCreditDay(n, key){
   var c = clCreditDays(n).filter(function(d){ return d > key; });
   return c.length ? c[0] : "";
 }
+/* JR roster: the CMO posted this JR on the shift the leave was for - they came
+   on duty, so the day is not charged (Dr Vivek, 1 Dec 2026). A half day is
+   still on the shift anyway, so it stays as applied. */
+function workedOnLeave(n, key){
+  if (!hasTeams()) return false;
+  var lv = (DATA.leaves || {})[safeId(rid(n), key)];
+  if (lv && lv.half) return false;
+  var slot = baseDuty(n, msOf(key));
+  return !!(slot && slot !== "OFF" && postingsOn(key, slot)[n]);
+}
 /* the leave days counted against the balance: [{id, date, w, pending, ahead}] (extra: new ones being sent) */
 function leaveDays(n, extra, skip){
   var out = [], k, st = clStart(n), today = todayKey();
@@ -6833,6 +6867,7 @@ function leaveDays(n, extra, skip){
     var lv = DATA.leaves[k];
     if (!lv || lv.resident !== n || isDeclined(lv) || (skip && skip[k]) || lv.date < st) continue;
     if (CFG.offFree && baseDuty(n, msOf(lv.date)) === "OFF") continue;
+    if (workedOnLeave(n, lv.date)) continue;      /* came and was posted: not leave */
     out.push({id:k, date:lv.date, w:leaveWeight(n, lv.date, lv.half), pending:isPending(lv), ahead:lv.date > today});
   }
   var abs = DATA.absences || {};
@@ -8594,6 +8629,24 @@ function pdfCadreMark(doc, cad, R){
   if (cad.style === "solid") doc.rect(0, 0, 10, 842, INK);
   else if (cad.style === "double") for (var yy = 0; yy < 842; yy += 24) doc.rect(0, yy, 10, 12, INK);
 }
+/* The day count printed on the form = the same count the balance uses
+   (leaveWeight): a JR's night is 2, a day off on the JR roster is no leave,
+   a day covered by a colleague is an exchange, a half day is 0.5.
+   Also gives the nights (for the note) and the reason the resident typed. */
+function formDayCount(n, run){
+  var total = 0, nights = [], reason = "";
+  for (var t = run.from; t <= run.to; t += DAY){
+    var key = iso(t), lv = DATA.leaves[safeId(rid(n), key)];
+    if (lv && lv.coveredBy) continue;
+    if (lv && !reason && lv.reason) reason = String(lv.reason).trim();
+    if (CFG.offFree && baseDuty(n, t) === "OFF") continue;
+    if (workedOnLeave(n, key)) continue;          /* came on duty: not leave */
+    var w = leaveWeight(n, key, lv && lv.half);
+    if (w >= 2) nights.push(fmt(t));
+    total += w;
+  }
+  return {total: total, nights: nights, reason: reason};
+}
 function pdfLeaveApplication(n, run){
   var doc = new PDFDoc(595, 842);           /* A4 portrait */
   var L = 42, R = 595-42, y = 0;
@@ -8618,32 +8671,36 @@ function pdfLeaveApplication(n, run){
   y += 14; doc.text(L, y, 9.5, false, CFG.dept.department, INK);
   y += 26; doc.text(L, y, 9.5, false, "Sir,", INK);
 
+  /* The details filled in stand out from the printed labels: bold, larger,
+     full black - readable on a photocopy (Dr Vivek, 1 Dec 2026). */
   function field(label, value, x, w, yy){
     doc.text(x, yy, 9, false, label, GREY);
     var lx = x + textWidth(label, 9, false) + 6;
     doc.line(lx, yy+2, x+w, yy+2, LINE);
-    if (value) doc.text(lx+3, yy, 9.5, false, value, INK);
+    if (value) doc.text(lx+3, yy, 11, true, pdfAscii(value), INK);
   }
   y += 30;
   field("Name:", "Dr " + title(n), L, 250, y);
   var g = groupOf(n, run.from);
   field("Designation / Year:", g ? g.label : "", L+265, R-L-265, y);
 
+  /* Total days as the balance counts them: a night is 2 (Dr Vivek, 1 Dec 2026). */
+  var fc = formDayCount(n, run);
   y += 28;
   field("Leave required from:", fmt(run.from), L, 215, y);
   field("to:", fmt(run.to), L+225, 150, y);
-  field("Total days:", String(run.days), L+385, R-L-385, y);
-  if (run.covered){
-    doc.text(L, y+13, 7.5, false,
-      run.span + " calendar days, of which " + run.covered
-      + " " + (run.covered===1?"is":"are") + " covered by a colleague and counted as an exchange, not leave.",
-      GREY);
-  }
+  field("Total days:", String(fc.total), L+385, R-L-385, y);
+  var notes = [];
+  if (fc.nights.length) notes.push("Night duty on " + fc.nights.join(", ") + " counts as 2 days of leave"
+    + (fc.nights.length === 1 ? "" : " each") + ".");
+  if (run.covered) notes.push(run.span + " calendar days, of which " + run.covered
+      + " " + (run.covered===1?"is":"are") + " covered by a colleague and counted as an exchange, not leave.");
+  if (notes.length) doc.text(L, y+13, 7.5, false, notes.join("  "), GREY);
   /* The position Sir needs in front of him when he decides. */
   var ly0 = hasTeams() ? null : leaveYear(n), tk0 = ly0 ? leaveTaken(n, ly0) : null;
   if (hasTeams()){
     var bf = leaveBalance(n);
-    y += (run.covered ? 26 : 22);
+    y += (notes.length ? 28 : 22);
     doc.text(L, y, 9, false, "Balance on 31 Oct 2026:", GREY);
     doc.text(L + 112, y, 9.5, true, bf.hasOpen ? fmtBal(bf.open) : "-", INK);
     doc.text(L + 160, y, 9, false, "Credited since:", GREY);
@@ -8654,7 +8711,7 @@ function pdfLeaveApplication(n, run){
   }
   if (ly0){
     var used = tk0.taken + tk0.ahead;
-    y += (run.covered ? 26 : 22);
+    y += (notes.length ? 28 : 22);
     doc.text(L, y, 9, false, leaveMonths()===12 ? "Leave taken this year:" : "Leave taken this period:", GREY);
     doc.text(L + 108, y, 9.5, true, String(used), INK);
     doc.text(L + 150, y, 9, false, "Balance remaining:", GREY);
@@ -8678,7 +8735,7 @@ function pdfLeaveApplication(n, run){
     tx += 14 + textWidth(k, 9, false) + 16;
   });
 
-  y += 30; field("Reason:", "", L, R-L, y);
+  y += 30; field("Reason:", fc.reason.slice(0, 80), L, R-L, y);
   y += 24; doc.line(L, y+2, R, y+2, LINE);
   y += 26; field("Contact number during leave:", "", L, R-L, y);
 
