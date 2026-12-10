@@ -1518,7 +1518,7 @@ function safeId(){
    older ?r=jr and ?hod still work. */
 var LINK = (function(){
   try {
-    var m = /\/([a-z]+?)(pg|jr|cmo|hod|faculty|nursing)\/?(index\.html)?$/i.exec(window.location.pathname || "");
+    var m = /\/([a-z]+?)(pg|jr|cmo|hod|faculty|nursing|office)\/?(index\.html)?$/i.exec(window.location.pathname || "");
     return m ? {dept:m[1].toLowerCase(), who:m[2].toLowerCase()} : null;
   } catch(e){ return null; }
 })();
@@ -2991,7 +2991,7 @@ function cmorSetup(host){
    address ends in #ecro, and nothing else of the roster page shows. */
 /* the ECRO screen: HOD Sir, faculty, the JR in-charge and the CMO in-charge.
    PGs, JRs, CMOs and nursing see the ECRO on now, on Today. */
-function ecroFull(){ return HOD || ["faculty","maam","cmoic"].indexOf(ROLE) >= 0; }   /* not PG, JR, CMO or nursing */
+function ecroFull(){ return HOD || ["faculty","maam","cmoic","office"].indexOf(ROLE) >= 0; }   /* not PG, JR, CMO or nursing */
 function ecroOn(){ return ecroFull() && !!(ECRO && (ecroMonths().length || ECRO.phone)); }
 function ecroScreen(){ return location.hash === "#ecro" && ecroOn(); }
 function cmorScreen(){ return location.hash === "#cmo" && cmorOn(); }
@@ -3350,7 +3350,7 @@ try { HODKEY = localStorage.getItem("rml_hod") || ""; } catch(e){}
    HOD's it is kept once for the whole site, not per roster. */
 var FACKEY = "";
 try { FACKEY = localStorage.getItem("rml_fac") || ""; } catch(e){}
-var CMO = false, FAC = false, NURSE = false, CMOIC = false;   /* CMOIC: the CMO in-charge (Sameeksha ma'am) */   /* NURSE: nursing staff - on duty, roster and numbers only */
+var CMO = false, FAC = false, NURSE = false, CMOIC = false, OFFICE = false;   /* OFFICE: the HOD office - looks at everything, keeps the people lists */   /* CMOIC: the CMO in-charge (Sameeksha ma'am) */   /* NURSE: nursing staff - on duty, roster and numbers only */
 /* The CMO passphrase is shared, so each CMO types their own name; it is
    written on every absence and posting they enter. */
 var CMONAME = "";
@@ -3595,7 +3595,7 @@ var STORE = (function(){
     save: function(){                        /* config only */
       writeLocal();
       if (!ENDPOINT) return Promise.resolve();
-      var key = (MAAM && !HODKEY ? PASSKEY : HODKEY), body = JSON.stringify(CFG);
+      var key = (MAAM && !HODKEY ? PASSKEY : OFFICE && !HODKEY ? FACKEY : HODKEY), body = JSON.stringify(CFG);   /* the HOD office: its own key */
       if (body.length <= 1800) return call({action:"config", key:key, body:body});
       /* a big setup goes in small parts, one after another; the last one saves it */
       var size = 1800, n = Math.ceil(body.length / size), up = "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -3819,6 +3819,8 @@ var UNLOCKED = false;
      PG roster:  the PG passphrase requests leave, exchanges, moves and covers;
                  the HOD decides - as it always was. */
 function can(a){
+  /* the HOD office: the people lists in Setup, nothing else (Dr Vivek, 10 Dec 2026) */
+  if (OFFICE) return a === "setup" || a === "statement";
   if (CADRE !== "jr"){
     /* PG roster, as it always was: PGs request, the HOD approves */
     if (a === "leave" || a === "change") return UNLOCKED && !FAC;
@@ -3841,6 +3843,7 @@ function can(a){
 function whoName(){
   if (HOD) return "HOD";
   if (MAAM) return CFG.incharge || "the in-charge";
+  if (OFFICE) return "HOD office";
   if (CMOIC) return "EMO in-charge";
   if (CMO) return CMONAME ? "Dr " + title(CMONAME.replace(/^dr\.?\s+/i,"")) + " (CMO)" : "";
   return ME || "";
@@ -4635,7 +4638,8 @@ function idleStatus(){
   if (CADRE === "jr" && ROLE === "jr")
     who = ME ? "Your duties and leave are below, Dr " + title(ME) + ". To take leave, tap Apply for leave - it goes to HOD Sir."
              : "Choose your name above to see your duties and your leave balance.";
-  if (FAC) who += "  Faculty view - you can see the rosters; only the Head of the Department changes them.";
+  if (OFFICE) who += "  HOD office - you can see the rosters and records, and keep the people list in Setup. Leave, duties and absences are HOD Sir's.";
+  else if (FAC) who += "  Faculty view - you can see the rosters; only the Head of the Department changes them.";
   else if (CMO) who += "  CMO: you can allot postings and mark yourself on duty" + (CMONAME ? "" : " - type your name in the box first") + ".";
   else if (MAAM) who += "  In-charge: changes you make take effect at once.";
   else if (CADRE === "jr" && ROLE === "jr") {}
@@ -7459,9 +7463,9 @@ function renderJrSetup(host){
       /* the last day: empty means the tenure carries on. HOD Sir sets it, clears it to undo. */
       var xi = document.createElement("input"); xi.type = "date"; xi.value = r.ext;
       xi.onchange = function(){ r.ext = xi.value; draw(); };
-      if (!HOD){ xi.disabled = true; xi.title = "HOD Sir sets the last day"; }
+      if (!(HOD || OFFICE)){ xi.disabled = true; xi.title = "HOD Sir sets the last day"; }
       var xw = el("div","extwrap"); xw.appendChild(xi);
-      if (r.ext && HOD){
+      if (r.ext && (HOD || OFFICE)){
         var undo = el("button","ghost small","Clear"); undo.type = "button"; undo.title = "Carry the tenure on";
         undo.onclick = function(){ r.ext = ""; draw(); };
         xw.appendChild(undo);
@@ -7552,7 +7556,7 @@ function renderJrSetup(host){
   var areaIn = document.createElement("input"); areaIn.type = "text"; areaIn.id = "areasIn";
   areaIn.value = areasList().join(", "); areaIn.style.width = "100%";
   var ad = field("Posting areas, separated by commas", areaIn); ad.style.flex = "2 1 260px";
-  w2.appendChild(ad);
+  if (!OFFICE) w2.appendChild(ad);           /* posting areas are the in-charge's and HOD Sir's */
   more.appendChild(w2);
   host.appendChild(more);
 
@@ -7603,7 +7607,7 @@ function renderJrSetup(host){
       trs.sort(function(x,y){ return msOf(x.from) - msOf(y.from); });
       G.teamRevisions = trs;
     }
-    next.areas = areaIn.value.split(",").map(function(x){ return x.trim(); }).filter(Boolean);
+    if (!OFFICE) next.areas = areaIn.value.split(",").map(function(x){ return x.trim(); }).filter(Boolean);
     var vOut = [], vBad = [];
     vrows.forEach(function(v){
       var n = String(v.name||"").trim().replace(/^dr\.?\s+/i, "").replace(/\s+/g, " ").toUpperCase();
@@ -7704,6 +7708,7 @@ function renderSetup(){
   var it0 = document.getElementById("setupIntro");
   if (it0) it0.textContent = "";
   if (CMOIC){ cmorSetup(host); return; }              /* the CMO in-charge: the CMO roster only */
+  if (OFFICE){ if (hasTeams()) renderJrSetup(host); else renderPgSetup(host); return; }   /* the HOD office: people only */
   if (hasTeams()){ renderJrSetup(host); if (HOD){ cmorSetup(host); ecroSetup(host); } return; }
   renderPgSetup(host);
   var adv = document.createElement("details"); adv.className = "moreset"; adv.id = "pgAdvanced";
@@ -7780,6 +7785,10 @@ function renderPgSetup(host){
   };
   host.appendChild(addP);
 
+  /* The HOD office keeps the PG list only: the shifts, turns, anaesthesia
+     list and leave rules are drawn off the page and saved exactly as they were. */
+  var pageHost = host;
+  if (OFFICE) host = el("div");
   /* ---- the duty shifts ---- */
   host.appendChild(el("h3", "sethead", "Duty shifts"));
   host.appendChild(el("p","note","Name, short code for the PDF, timing, and zone - red, green, off, or type another."));
@@ -7919,7 +7928,8 @@ function renderPgSetup(host){
   /* ---- the rest ---- */
   var w2 = el("div","inline"); w2.style.marginTop = "12px";
   var lvIn = document.createElement("input"); lvIn.type = "number"; lvIn.min = "0"; lvIn.value = String(CFG.annualLeave); lvIn.inputMode = "numeric";
-  w2.appendChild(field("Leave days per year", lvIn));
+  if (!OFFICE) w2.appendChild(field("Leave days per year", lvIn));
+  host = pageHost;
   var fromIn = document.createElement("input"); fromIn.type = "date"; fromIn.id = "pgFrom"; fromIn.value = iso(start);
   w2.appendChild(field("Changes to the PG list apply from", fromIn));
   host.appendChild(w2);
@@ -7936,14 +7946,14 @@ function renderPgSetup(host){
     msg.className = "status bad";
     var from = fromIn.value, problems = [];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from)){ msg.textContent = "Choose the date the changes apply from."; return; }
-    var al = parseInt(lvIn.value, 10);
-    if (isNaN(al) || al < 0 || al > 60) problems.push("leave days per year should be 0 to 60");
+    var al = OFFICE ? CFG.annualLeave : parseInt(lvIn.value, 10);
+    if (!OFFICE && (isNaN(al) || al < 0 || al > 60)) problems.push("leave days per year should be 0 to 60");
     /* shifts */
     var next = JSON.parse(JSON.stringify(CFG)), taken = {}, newKey = {};
     srows.forEach(function(s){ if (!s.fresh && !s.gone) taken[s.k] = 1; });
     var slots = [];
     srows.forEach(function(s, i){
-      if (s.gone) return;
+      if (s.gone || OFFICE) return;
       var lab = String(s.label||"").trim(), sh = String(s.short||"").trim().toUpperCase();
       if (!lab){ problems.push("a shift has no name"); return; }
       if (!sh) sh = lab.split(/\s+/).map(function(w){ return w[0]; }).join("").toUpperCase();
@@ -7961,10 +7971,11 @@ function renderPgSetup(host){
       var z = String(s.zone||"").trim().toLowerCase() || "other";
       slots.push({k:k, label:lab, short:sh, zone:z, time:tm});
     });
+    if (OFFICE) slots = CFG.slots;
     if (!slots.some(function(s){ return s.k === "OFF"; }) && CFG.slots.some(function(s){ return s.k === "OFF"; }))
       problems.push("the Off shift cannot be removed");
     /* the turn of each group */
-    grows.forEach(function(G){
+    if (!OFFICE) grows.forEach(function(G){
       var bl = G.blocks.map(function(k){ return newKey[k] || k; });
       if (!bl.length) problems.push(G.label + " has no steps");
       if (bl.some(function(k){ return !slots.some(function(s){ return s.k === k; }); })) problems.push(G.label + " uses a shift that is removed");
@@ -7993,8 +8004,9 @@ function renderPgSetup(host){
       }
     });
     var anPh = {};
-    Object.keys(aph).forEach(function(n){ var ph = String(aph[n]||"").replace(/[\s\-()]/g, "");
+    if (!OFFICE) Object.keys(aph).forEach(function(n){ var ph = String(aph[n]||"").replace(/[\s\-()]/g, "");
       if (!ph) return; if (!/^\+?\d{10,13}$/.test(ph)) problems.push("Dr " + title(n) + "'s number does not look right"); anPh[n] = ph; });
+    if (OFFICE) anPh = CFG.anaesPhones;
     var anOut = [];
     arows.forEach(function(a){
       var n = String(a.name||"").trim().replace(/^dr\.?\s+/i, "").replace(/\s+/g, " ").toUpperCase();
@@ -8006,11 +8018,13 @@ function renderPgSetup(host){
     });
     if (problems.length){ msg.textContent = "Not saved: " + problems.join("; ") + "."; return; }
 
-    next.anaes = CFG.anaes || [];
-    next.anaesRoster = aros;
-    next.anaesPhones = anPh;
-    next.annualLeave = al;
-    next.slots = slots;
+    if (!OFFICE){
+      next.anaes = CFG.anaes || [];
+      next.anaesRoster = aros;
+      next.anaesPhones = anPh;
+      next.annualLeave = al;
+      next.slots = slots;
+    }
     next.leaving = lv;
     next.phones = JSON.parse(JSON.stringify(CFG.phones || {}));
     rows.forEach(function(r){
@@ -8028,7 +8042,7 @@ function renderPgSetup(host){
     next.groups.forEach(function(G){
       var gr = null; grows.forEach(function(x){ if (x.id === G.id) gr = x; });
       if (!gr) return;
-      G.blocks = gr.cleanBlocks; G.blockDays = gr.cleanDays;
+      if (!OFFICE){ G.blocks = gr.cleanBlocks; G.blockDays = gr.cleanDays; }
       var revs = (G.revisions || []).filter(function(r){ return r.from < from; });
       var last = JSON.stringify(membersOn(G, msOf(from) - DAY));
       cuts.forEach(function(d){
@@ -8055,7 +8069,7 @@ function renderPgSetup(host){
     msg.className = "status"; msg.textContent = "Saving…";
     runSeq(jobs).then(function(r){
       if (r.refused || r.why === "role" || r.why === "hod"){
-        CFG = keep; msg.className = "status bad"; msg.textContent = "Not saved - only the Head of the Department can change the PG setup."; return;
+        CFG = keep; msg.className = "status bad"; msg.textContent = OFFICE ? "Not saved - the HOD office can change the PG list only." : "Not saved - only the Head of the Department can change the PG setup."; return;
       }
       if (r.failed && /^name:/.test(r.why||"")){
         CFG = keep; msg.className = "status bad";
@@ -9825,7 +9839,7 @@ function viewer(){
   return ROLE || CADRE;                   /* an older server that does not say: a resident of this roster */
 }
 function isCandidate(){ var v = viewer(); return (v === "jr" && CADRE === "jr") || (v === "pg" && CADRE === "pg"); }
-function seesEveryone(){ var v = viewer(); return v === "hod" || v === "faculty" || v === "maam"; }
+function seesEveryone(){ var v = viewer(); return v === "hod" || v === "faculty" || v === "maam" || OFFICE; }
 function applyRoleView(){
   /* a copy kept on a computer with no server behind it is its keeper's: all of it shows */
   if (!ENDPOINT && !(SEED && SEED.preview)) return;
@@ -9837,7 +9851,7 @@ function applyRoleView(){
   if (!office){ var ab = document.getElementById("attBox"); if (ab) ab.hidden = true; }
   /* the roster PDF stays for everyone who works on the roster; the changes register is the office's */
   var dl = document.querySelector(".dlgrid"); if (dl) dl.hidden = (v === "nursing" || v === "cmo");
-  show("pReg", office);
+  show("pReg", office || OFFICE);   /* the HOD office keeps the records */
   /* residents: "I am"; HOD Sir, faculty and the JR in-charge: see anyone's duties */
   show("whoWrap", isCandidate() || seesEveryone());
   var wl = document.querySelector('label[for="whoami"]');
@@ -10457,6 +10471,7 @@ function applyGate(){
   var who = LINK ? LINK.who : null;
   if (h) h.textContent = who === "cmo" ? "Junior Resident Duty Roster - enter the CMO passphrase"
     : who === "faculty" ? "Duty rosters - enter the faculty passphrase"
+    : who === "office" ? "Duty rosters - enter the HOD office passphrase"
     : who === "nursing" ? "Duty rosters - enter the nursing passphrase"
     : CADRE === "jr" ? "Junior Resident Duty Roster - enter your passphrase"
     : (hodRequested() ? "Enter your passphrase" : "PG Duty Roster - enter the PG passphrase");
@@ -10470,7 +10485,8 @@ function setRole(r){
   CMOIC = (ROLE === "cmoic" && CADRE === "jr");
   /* on the PG roster the JR in-charge is simply faculty: look only */
   NURSE = (ROLE === "nursing");
-  FAC  = (ROLE === "faculty") || (ROLE === "maam" && CADRE === "pg") || (ROLE === "cmoic" && CADRE === "pg") || NURSE;   /* both in-charges: look only on the PG roster */
+  OFFICE = (ROLE === "office");         /* looks like the faculty, plus the people lists and the records */
+  FAC  = (ROLE === "faculty") || OFFICE || (ROLE === "maam" && CADRE === "pg") || (ROLE === "cmoic" && CADRE === "pg") || NURSE;   /* both in-charges: look only on the PG roster */
   document.body.className = document.body.className.replace(/\bnurse\b/g, "").trim() + (NURSE ? " nurse" : "");
   if (MAAM && PASSKEY){ try { localStorage.setItem("rml_maam", PASSKEY); } catch(e){} }
   if (CMOIC && PASSKEY){ try { localStorage.setItem("rml_cmoic", PASSKEY); } catch(e){} }
@@ -10491,11 +10507,11 @@ function wireGate(){
     say("Checking\u2026");
     STORE.role(k).then(function(r){
       if (r === "hod"){ STORE.setHodKey(k); HODAUTH = true; syncHod(); }
-      else if (r === "faculty") STORE.setFacKey(k);
+      else if (r === "faculty" || r === "office") STORE.setFacKey(k);
       else STORE.setKey(k);
       return STORE.load().then(function(){
         if (GATED){
-          if (r === "hod") STORE.setHodKey(""); else if (r === "faculty") STORE.setFacKey(""); else STORE.setKey("");
+          if (r === "hod") STORE.setHodKey(""); else if (r === "faculty" || r === "office") STORE.setFacKey(""); else STORE.setKey("");
           HODAUTH = false; syncHod();
           say(CADRE === "jr" ? "That passphrase does not open the JR roster."
                              : "That passphrase does not open this roster.", true);
@@ -10505,7 +10521,7 @@ function wireGate(){
         UNLOCKED = (r !== "faculty" && r !== "nursing"); setRole(r);
         afterOpen();
         try { localStorage.setItem(lsName("rml_role"), r); } catch(e){}
-        if (r === "hod" || r === "faculty" || r === "pg" || r === "maam" || r === "nursing"){
+        if (r === "hod" || r === "faculty" || r === "pg" || r === "maam" || r === "nursing" || r === "office"){
           if (STORE.lastOther){ useOther(STORE.lastOther); renderAll(); } else loadOther();
         }
       });
@@ -10524,7 +10540,10 @@ function wireGate(){
    anyone who may look at both. */
 function fallbackStart(){
   /* an older server, or no connection: ask the questions one at a time */
-  if (FACKEY && !HODKEY && !PASSKEY){ setRole("faculty"); applyLock(); renderAll(); loadOther(); }
+  if (FACKEY && !HODKEY && !PASSKEY){
+    var fr = "faculty"; try { if (localStorage.getItem(lsName("rml_role")) === "office") fr = "office"; } catch(e){}
+    useRole(fr); applyLock(); renderAll(); loadOther();
+  }
   if (PASSKEY && ENDPOINT) STORE.role().then(function(r){ if (r){ setRole(r); applyLock(); renderAll(); if (r === "pg" || r === "maam") loadOther(); } }, function(){});
   if (HODKEY) checkHodLater();
   if (PASSKEY){
