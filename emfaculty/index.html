@@ -925,6 +925,7 @@ body.ecroscreen #ecroSec{margin-top:6px}
 @media (prefers-color-scheme:dark){ .cmorgrid td.cm-E{background:#3a3220} }
 .tennote{font-size:13px;color:var(--muted);padding:8px 12px;border:1px solid var(--rule);border-radius:10px;margin:8px 0;background:var(--panel)}
 .tennote b{color:var(--ink);font-weight:600}
+.tennote .tenext{margin-top:4px}
 /* on the EMO and ECRO screens the heading at the top names the roster */
 body.altscreen #ecroSec > h2, body.altscreen #cmoRSec > h2{display:none}
 /* ---- festivals ---- */
@@ -4383,6 +4384,9 @@ function tenureBar(){
   box.appendChild(el("b", null, "6 months completed"));
   box.appendChild(el("span", null, " " + rows.map(function(r){ return "Dr " + title(r.n) + " (" + fmt(msOf(r.d)) + ")"; }).join(", ")
     + ". Their tenure carries on; to end one, set a last day in Setup."));
+  var ex = rows.filter(function(r){ return extOf(r.n, iso(msOf(r.d) + DAY)); });
+  if (ex.length) box.appendChild(el("div", "tenext", "By office order: " + ex.map(function(r){
+    return "Dr " + title(r.n) + " " + extText(extOf(r.n, iso(msOf(r.d) + DAY))); }).join("; ") + "."));
   return box;
 }
 function approveAllBar(groups){
@@ -6809,6 +6813,17 @@ var TENURE_MONTHS = 6;
    shown is the end of the 6 months running today (or the last day, if one is
    set). An older "let it end" choice counts as the last day. */
 function lastDayOf(n){ var j = recOf("joining", n); return (j && (j.lastDay || j.endAgreed)) || ""; }
+/* An extension by the hospital's office order (Dr Vivek, 11 Dec 2026): kept on the
+   joining record as extensions [{from, to, order, dated}]. Only a note - the
+   tenure carries on by itself either way; a set last day still ends it. */
+function extOf(n, day){
+  var j = recOf("joining", n), d = day || todayKey(), best = null;
+  ((j && j.extensions) || []).forEach(function(x){ if (x && x.from && x.to && x.from <= d && d <= x.to) best = x; });
+  return best;
+}
+function extText(x){
+  return "extended to " + fmt(msOf(x.to)) + (x.order ? " (order " + x.order + (x.dated ? ", " + fmt(msOf(x.dated)) : "") + ")" : "");
+}
 function postEnd(n){
   var j = recOf("joining", n);
   if (!j) return "";
@@ -6932,7 +6947,8 @@ function leaveSummaryCard(n){
   var six = sixMonthDays(n).filter(function(d){ return d <= todayKey(); });
   if (j && j.date) box.appendChild(el("div","lsumsub", "Joined " + fmt(msOf(j.date))
     + (six.length ? " \u00B7 6 months completed on " + fmt(msOf(six[six.length - 1])) : "")
-    + (lastDayOf(n) ? " \u00B7 last day " + fmt(msOf(lastDayOf(n))) : " \u00B7 tenure continues")));
+    + (lastDayOf(n) ? " \u00B7 last day " + fmt(msOf(lastDayOf(n))) + (extOf(n) && extOf(n).to === lastDayOf(n) && extOf(n).order ? " (end of extension, order " + extOf(n).order + ")" : "")
+       : extOf(n) ? " \u00B7 " + extText(extOf(n)) : " \u00B7 tenure continues")));
   var four = el("div","lsumfour");
   function line4(label, val, cls){ var r = el("div","l4" + (cls ? " " + cls : "")); r.appendChild(el("span", null, label)); r.appendChild(el("b", null, val)); four.appendChild(r); }
   line4("Balance now", fmtBal(b.left), b.left < 0 ? "minus" : "good");
@@ -7470,7 +7486,7 @@ function renderJrSetup(host){
         undo.onclick = function(){ r.ext = ""; draw(); };
         xw.appendChild(undo);
       }
-      xw.appendChild(el("small", "posttill" + (r.ext && r.ext < todayKey() ? " past" : ""), r.ext ? (r.ext < todayKey() ? "left on " : "leaving on ") + fmt(msOf(r.ext)) : "continues"));
+      xw.appendChild(el("small", "posttill" + (r.ext && r.ext < todayKey() ? " past" : ""), r.ext ? (r.ext < todayKey() ? "left on " : "leaving on ") + fmt(msOf(r.ext)) : extOf(r.orig || "") ? extText(extOf(r.orig)) : "continues"));
       var rm = el("button","ghost rm", r.gone ? "Keep" : "Remove");
       rm.title = r.gone ? "Keep this JR" : "This JR has left - remove from the date below";
       rm.onclick = function(){
@@ -7636,9 +7652,10 @@ function renderJrSetup(host){
       if (!r.clean || !r.join) return;
       var old = recOf("joining", r.clean);
       if (!old || old.date !== r.join || (old.lastDay || old.endAgreed || "") !== (r.ext || "")){
-        var jb = {resident:r.clean, date:r.join};
+        var jb = old ? JSON.parse(JSON.stringify(old)) : {};   /* keeps the office-order extensions and the rest */
+        jb.resident = r.clean; jb.date = r.join;
+        delete jb.lastDay; delete jb.endAgreed;
         if (r.ext) jb.lastDay = r.ext;
-        if (old && old.source) jb.source = old.source;
         items.push({id:rid(r.clean), body:jb});
       }
     });
