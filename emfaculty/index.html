@@ -2005,6 +2005,7 @@ function effective(ms){
         var n = all[j];
         /* a half day of leave (even one awaiting approval) is never an absence */
         if (duty[n] !== s.k || post[n] || byHand[n] || half[n] || (extra[n] && extra[n].length)) continue;
+        if (lastDayOf(n) && key > lastDayOf(n)) continue;          /* tenure over: not absent */
         duty[n] = "ABSENT"; changed[n] = true; auto[n] = s.k;
       }
     });
@@ -6812,7 +6813,49 @@ var TENURE_MONTHS = 6;
    on by itself, block after block, until HOD Sir sets a last day. The end
    shown is the end of the 6 months running today (or the last day, if one is
    set). An older "let it end" choice counts as the last day. */
-function lastDayOf(n){ var j = recOf("joining", n); return (j && (j.lastDay || j.endAgreed)) || ""; }
+function lastDayOf(n){ var j = recOf("joining", n); return (j && (j.lastDay || j.endAgreed)) || autoEndOf(n); }
+/* The one-week rule (Dr Vivek, 14 Dec 2026): when a JR's 6 months have ended with no
+   office order carrying them on, and the CMOs then post them on none of 7 days
+   that had postings (days on leave, approved or waiting, do not count), the
+   tenure ends on their last posted day (or the end of the 6 months, if later).
+   Worked out on every page from the postings - nothing is saved. A JR the CMOs
+   post again comes straight back; a last day set in Setup or an order wins. */
+var AUTO_END_DAYS = 7, AUTO_IX = null;
+function autoIndex(){
+  if (AUTO_IX && AUTO_IX.data === DATA) return AUTO_IX;
+  var ix = {data:DATA, last:{}, days:{}, leave:{}}, k, v, n;
+  for (k in (DATA.postings || {})){
+    v = DATA.postings[k]; if (!v || !v.date) continue;
+    var any = false;
+    for (n in (v.areas || {})){ any = true; if (!ix.last[n] || v.date > ix.last[n]) ix.last[n] = v.date; }
+    if (any) ix.days[v.date] = 1;
+  }
+  for (k in (DATA.leaves || {})){
+    v = DATA.leaves[k];
+    if (v && v.resident && v.date && v.status !== "declined" && v.status !== "withdrawn") ix.leave[v.resident + "|" + v.date] = 1;
+  }
+  AUTO_IX = ix; setTimeout(function(){ AUTO_IX = null; }, 0);   /* fresh on every tap */
+  return ix;
+}
+function autoEndOf(n){
+  if (!hasTeams()) return "";
+  var j = recOf("joining", n);
+  if (!j || !j.date || j.lastDay || j.endAgreed) return "";
+  var tk = todayKey(), E = "", e, k;
+  for (k = TENURE_MONTHS; k < 600; k += TENURE_MONTHS){
+    e = iso(msOf(addMonthsKey(j.date, k)) - DAY);
+    if (e >= tk) break;
+    E = e;
+  }
+  if (!E || extOf(n, iso(msOf(E) + DAY)) || extOf(n, tk)) return "";
+  var ix = autoIndex(), L = ix.last[n] || "", from = L > E ? L : E, quiet = 0, t, d;
+  for (t = msOf(from) + DAY; t < msOf(tk); t += DAY){
+    d = iso(t);
+    if (!ix.days[d] || ix.leave[n + "|" + d]) continue;
+    if (++quiet >= AUTO_END_DAYS) return from;
+  }
+  return "";
+}
 /* An extension by the hospital's office order (Dr Vivek, 11 Dec 2026): kept on the
    joining record as extensions [{from, to, order, dated}]. Only a note - the
    tenure carries on by itself either way; a set last day still ends it. */
@@ -6999,7 +7042,7 @@ function leaveSummaryCard(n){
     box.appendChild(fl);
   }
   var f = postFlag(n);
-  if (f) box.appendChild(el("div","lsumflag", f === "past" ? "Left on " + fmt(msOf(lastDayOf(n))) + " (last day set by HOD Sir)." : "Leaving on " + fmt(msOf(lastDayOf(n))) + "."));
+  if (f) box.appendChild(el("div","lsumflag", f === "past" ? "Left on " + fmt(msOf(lastDayOf(n))) + (autoEndOf(n) ? " (6 months over, no order, not posted for a week)." : " (last day set by HOD Sir).") : "Leaving on " + fmt(msOf(lastDayOf(n))) + "."));
   return box;
 }
 /* nothing is without pay any more: a minus balance is made up later */
@@ -7486,7 +7529,7 @@ function renderJrSetup(host){
         undo.onclick = function(){ r.ext = ""; draw(); };
         xw.appendChild(undo);
       }
-      xw.appendChild(el("small", "posttill" + (r.ext && r.ext < todayKey() ? " past" : ""), r.ext ? (r.ext < todayKey() ? "left on " : "leaving on ") + fmt(msOf(r.ext)) : extOf(r.orig || "") ? extText(extOf(r.orig)) : "continues"));
+      xw.appendChild(el("small", "posttill" + (r.ext && r.ext < todayKey() ? " past" : ""), r.ext ? (r.ext < todayKey() ? "left on " : "leaving on ") + fmt(msOf(r.ext)) : autoEndOf(r.orig || "") ? "left on " + fmt(msOf(autoEndOf(r.orig))) + " - not posted for a week, no order" : extOf(r.orig || "") ? extText(extOf(r.orig)) : "continues"));
       var rm = el("button","ghost rm", r.gone ? "Keep" : "Remove");
       rm.title = r.gone ? "Keep this JR" : "This JR has left - remove from the date below";
       rm.onclick = function(){
