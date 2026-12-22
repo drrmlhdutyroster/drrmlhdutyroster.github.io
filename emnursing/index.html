@@ -859,7 +859,8 @@ a.ecname{color:var(--accent)}
 /* the ECRO screen: only the ECRO roster shows; on the roster screens it never does */
 body:not(.ecroscreen) #ecroSec{display:none}
 body:not(.cmoscreen) #cmoRSec{display:none}
-body.altscreen .wrap > *:not(header):not(.hrule):not(#ecroSec):not(#cmoRSec):not(#mnav):not(script),
+body:not(.nurscreen) #nurRSec{display:none}
+body.altscreen .wrap > *:not(header):not(.hrule):not(#ecroSec):not(#cmoRSec):not(#nurRSec):not(#mnav):not(script),
 body.altscreen #specBox, body.altscreen #footNote, body.altscreen #maintBy,
 body.altscreen #switchLine, body.altscreen .adminbar{display:none !important}
 .cmor .tv{display:flex;flex-wrap:wrap;gap:2px 12px}
@@ -927,7 +928,7 @@ body.ecroscreen #ecroSec{margin-top:6px}
 .tennote b{color:var(--ink);font-weight:600}
 .tennote .tenext{margin-top:4px}
 /* on the EMO and ECRO screens the heading at the top names the roster */
-body.altscreen #ecroSec > h2, body.altscreen #cmoRSec > h2{display:none}
+body.altscreen #ecroSec > h2, body.altscreen #cmoRSec > h2, body.altscreen #nurRSec > h2{display:none}
 /* ---- festivals ---- */
 .festwrap{position:fixed;inset:0;z-index:60;pointer-events:none;transition:opacity .45s}
 .festwrap.festgone{opacity:0}
@@ -1058,6 +1059,28 @@ body.locked .addbtn{display:none}
 .abscap{text-align:left;font-weight:700;font-size:15px;padding:4px 0 8px}
 /* "+ Add" only while editing is unlocked */
 body.locked .addmenu{display:none}
+/* ---- the nursing roster (nursing logins only) ---- */
+.nnow{background:var(--panel);border:1px solid var(--rule);border-radius:12px;margin:12px 0;overflow:hidden}
+.nnow .r{display:grid;grid-template-columns:120px 1fr;gap:10px;padding:10px 14px;border-top:1px solid var(--rule)}
+.nnow .r:first-child{border-top:0}
+.nnow b{font-size:15px}
+.nnow small{display:block;font-size:12.5px;color:var(--muted)}
+.nnames{display:flex;flex-wrap:wrap;gap:3px 14px;font-size:15px}
+.nnames i,.nurtbl .ecwho i{font-style:normal;font-size:11px;color:var(--accent);border:1px solid currentColor;border-radius:9px;padding:0 6px;margin-left:5px}
+.nurtbl .ecwho{display:flex}
+.nurtbl .ecwho span{white-space:nowrap}
+.nurgrid tr.grp th{background:var(--panel2);font-size:12px;color:var(--muted)}
+.nurgrid td.chk{outline:2px dashed var(--warn-ink);outline-offset:-3px}
+.nurgrid th input{width:150px;font-size:16px;padding:4px 6px;min-height:0}
+.nurgrid td{vertical-align:middle}
+.nurgrid th .cmox{min-height:32px;margin-left:4px;padding:3px 8px}
+.nurpens{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;background:var(--ground)}
+.nurpens button{min-height:40px;padding:6px 12px}
+@media (max-width:480px){
+  .nnow .r{grid-template-columns:84px 1fr;padding:10px}
+  .nnames{flex-direction:column}
+  .nurgrid th input{width:110px}
+}
 </style>
 
 </head>
@@ -1205,6 +1228,11 @@ body.locked .addmenu{display:none}
   <h2>EMO Supervisor roster</h2>
   <p class="note" style="margin-top:-4px">EMO Supervisor duty roster, signed by HOD Sir. A name can be called once that CMO has given a number on signing in.</p>
   <div id="cmoRBox"></div>
+</section>
+
+<section id="nurRSec" hidden>
+  <h2>Nursing roster</h2>
+  <div id="nurRBox"></div>
 </section>
 
 <section id="ecroSec" hidden>
@@ -2989,6 +3017,192 @@ function cmorSetup(host){
   };
 }
 
+/* ---------- the nursing roster (#nursing) ----------
+   Nursing logins only: the server sends it to nobody else, HOD included.
+   The nursing in-charge alone edits it, and alone sees the kind of leave. */
+var NURSR = null, NURSEIC = false, NUR_VIEW = "7", NUR_FROM = "", NUR_PICK = "", NUR_ED = null;
+var NUR_FULL = {M:"morning", E:"evening", N:"night", O:"off", L:"on leave", EL:"earned leave", CL:"casual leave", ML:"ML", CCL:"child care leave", RH:"restricted holiday"};
+var NUR_SHIFTS = [["M","Morning"],["E","Evening"],["N","Night"]];
+function nursrOn(){ return NURSE && !!NURSR; }
+function nursrScreen(){ return location.hash === "#nursing" && nursrOn(); }
+function nurDays(mk){ return new Date(Date.UTC(+mk.slice(0,4), +mk.slice(5), 0)).getUTCDate(); }
+function nurStaff(mk){ return (NURSR && NURSR.months && NURSR.months[mk]) || []; }
+function nurRaw(r, k){ var c = String(r[2] || "").split(" ")[+k.slice(8) - 1]; return !c || c === "-" ? "" : c; }
+function nurCode(r, k){ return nurRaw(r, k).replace("?", ""); }
+function nurKind(c){ return !c ? "" : /^[MENO]$/.test(c) ? c : "L"; }
+function nurOn(k, s){ return nurStaff(k.slice(0,7)).filter(function(r){ return nurKind(nurCode(r, k)) === s; }); }
+function nurWho(k, s, cls){
+  var b = el("div", cls), list = nurOn(k, s);
+  list.forEach(function(r){ var x = el("span", null, r[1]); if (r[0] === "S") x.appendChild(el("i", null, "SNO")); b.appendChild(x); });
+  if (!list.length) b.textContent = "-";
+  return b;
+}
+function nurText(k, s){
+  return nurOn(k, s).map(function(r){ var c = nurCode(r, k); return r[1] + (s === "L" && c !== "L" ? " (" + c + ")" : ""); }).join(", ") || "-";
+}
+function nurGiven(k){ return nurStaff(k.slice(0,7)).some(function(r){ return nurRaw(r, k); }); }
+function nurDay(k){ var d = new Date(msOf(k)); return DOW[d.getUTCDay()] + " " + d.getUTCDate() + " " + MON[d.getUTCMonth()]; }
+function nurMonthStep(mk, n){ return new Date(Date.UTC(+mk.slice(0,4), +mk.slice(5) - 1 + n, 1)).toISOString().slice(0,7); }
+function nurBtn(t, cls, id, fn){ var b = el("button", cls + " noprint", t); b.type = "button"; if (id) b.id = id; b.onclick = fn; return b; }
+function renderNursr(){
+  var sec = document.getElementById("nurRSec"), box = document.getElementById("nurRBox");
+  if (!sec || !box) return;
+  var on = nursrOn();
+  sec.hidden = !on;
+  if (!on){ box.innerHTML = ""; NUR_ED = null; return; }
+  if (NUR_ED && NURSEIC){ if (!document.getElementById("nurSave")) nurEdit(box); return; }   /* a refresh never touches an edit in progress */
+  box.innerHTML = "";
+  var today = todayKey(); if (!NUR_FROM) NUR_FROM = today;
+  box.appendChild(el("h2", null, "On duty today - " + nurDay(today)));
+  if (!nurGiven(today)) box.appendChild(el("p","note","Today's nursing duties are not entered yet."));
+  else {
+    var c = el("div","nnow");
+    NUR_SHIFTS.forEach(function(s){
+      var r = el("div","r"), l = el("div");
+      l.appendChild(el("b", null, s[1])); l.appendChild(el("small", null, nurOn(today, s[0]).length + " on duty"));
+      r.appendChild(l); r.appendChild(nurWho(today, s[0], "nnames")); c.appendChild(r);
+    });
+    [["Off","O"],["On leave","L"]].forEach(function(z){
+      var r = el("div","r"); r.appendChild(el("small", null, z[0])); r.appendChild(el("span","cmorsmall", nurText(today, z[1]))); c.appendChild(r);
+    });
+    box.appendChild(c);
+  }
+  var month = NUR_VIEW === "M", mk = NUR_FROM.slice(0,7), top = el("div","bar ecbar");
+  [["7","7 days"],["M","Month"]].forEach(function(v){
+    top.appendChild(nurBtn(v[1], NUR_VIEW === v[0] ? "primary" : "ghost", "nurV" + v[0], function(){ NUR_VIEW = v[0]; NUR_PICK = ""; renderNursr(); }));
+  });
+  top.appendChild(el("span","grow"));
+  if (NURSEIC) top.appendChild(nurBtn("Edit " + ecroMonthName(mk), "ghost", "nurEdit", function(){ nurStart(mk); }));
+  box.appendChild(top);
+  var nav = el("div","bar"), end = iso(msOf(NUR_FROM) + 6 * DAY);
+  function go(n){ NUR_PICK = ""; NUR_FROM = month ? nurMonthStep(mk, n) + "-01" : iso(msOf(NUR_FROM) + n * 7 * DAY); renderNursr(); }
+  nav.appendChild(nurBtn("← Earlier", "ghost", "nurPrev", function(){ go(-1); }));
+  nav.appendChild(el("span","blocklabel", month ? ecroMonthName(mk) : nurDay(NUR_FROM) + " – " + nurDay(end)));
+  nav.appendChild(nurBtn("Later →", "ghost", "nurNext", function(){ go(1); }));
+  if (NUR_FROM !== today) nav.appendChild(nurBtn("Back to today", "ghost", "nurToday", function(){ NUR_FROM = today; renderNursr(); }));
+  box.appendChild(nav);
+  var sv = NURSR.saved && NURSR.saved[mk];
+  if (sv && sv.by) box.appendChild(el("p","note ecsaved","Entered by " + sv.by + (sv.at ? ", " + fmt(Date.parse(sv.at)) : "") + "."));
+  if (month && !nurStaff(mk).length){ box.appendChild(el("p","note","The nursing roster for this month is not entered yet.")); return; }
+  var sc = el("div","scroller");
+  if (!month){
+    var t = el("table","ectbl cmortbl nurtbl"), th = el("thead"), hr = el("tr"), tb = el("tbody");
+    ["Date","Morning","Evening","Night","Off","Leave"].forEach(function(x){ hr.appendChild(el("th", null, x)); });
+    th.appendChild(hr); t.appendChild(th);
+    for (var i = 0; i < 7; i++) (function(k){
+      var tr = el("tr", k === today ? "ectoday" : null), d0 = el("td","ecdate", nurDay(k)), given = nurGiven(k);
+      if (k === today) d0.appendChild(el("span","todaychip","Today"));
+      tr.appendChild(d0);
+      if (!given){ var no = el("td","cmoroff"); no.colSpan = 5; no.setAttribute("data-l",""); no.appendChild(el("span","cmorsmall","Not entered yet")); tr.appendChild(no); }
+      else {
+        NUR_SHIFTS.forEach(function(s){ var td = el("td"); td.setAttribute("data-l", s[1] + " (" + nurOn(k, s[0]).length + ")"); td.appendChild(nurWho(k, s[0], "ecwho")); tr.appendChild(td); });
+        [["Off","O"],["Leave","L"]].forEach(function(z){ var td = el("td","cmoroff"); td.setAttribute("data-l", z[0]); td.appendChild(el("span","cmorsmall", nurText(k, z[1]))); tr.appendChild(td); });
+      }
+      tb.appendChild(tr);
+    })(iso(msOf(NUR_FROM) + i * DAY));
+    t.appendChild(tb); sc.appendChild(t); box.appendChild(sc);
+    return;
+  }
+  sc.appendChild(nurGrid(mk, nurStaff(mk), function(r, k){
+    NUR_PICK = r[1] + " · " + nurDay(k) + ": " + (NUR_FULL[nurCode(r, k)] || "not entered yet") + (/[?]/.test(nurRaw(r, k)) ? " - to be checked on the paper" : "");
+    document.getElementById("nurPick").textContent = NUR_PICK;
+  }));
+  box.appendChild(sc);
+  var p = el("p","note cmorpick", NUR_PICK || "M morning · E evening · N night · O off · " + (NURSEIC ? "EL / CL / CCL / ML / RH leave" : "L on leave") + " · dot = not entered · dashed box = to be checked on the paper. Tap a day to read it in full.");
+  p.id = "nurPick"; box.appendChild(p);
+}
+/* the month grid; with "ed" the names can be typed over and rows removed */
+function nurGrid(mk, staff, tap, ed){
+  var g = el("table","cmorgrid nurgrid"), gh = el("thead"), gr = el("tr"), gb = el("tbody"), n = nurDays(mk), today = todayKey(), last = "";
+  gr.appendChild(el("th","plain","Name"));
+  function key(d){ return mk + "-" + (d < 10 ? "0" : "") + d; }
+  for (var d = 1; d <= n; d++){ var h = el("th", key(d) === today ? "todaycol" : null, String(d)); h.appendChild(el("span","mon", DOW[new Date(msOf(key(d))).getUTCDay()].slice(0,3))); gr.appendChild(h); }
+  gh.appendChild(gr); g.appendChild(gh);
+  function paint(td, r, k){
+    var raw = nurRaw(r, k), c = raw.replace("?", ""), kd = nurKind(c);
+    td.className = "cm-" + (kd === "O" ? "WO" : kd || "none") + (k === today ? " todaycol" : "") + (raw !== c ? " chk" : "");
+    td.textContent = c || "·";
+  }
+  staff.slice().sort(function(a, b){ return a[0] === b[0] ? staff.indexOf(a) - staff.indexOf(b) : a[0] === "S" ? -1 : 1; }).forEach(function(r){
+    if (r[0] !== last){
+      last = r[0];
+      var gt = el("tr","grp"), a = el("th", null, last === "S" ? "SNO" : "Nursing officers"), f = el("th");
+      a.setAttribute("scope","row"); f.colSpan = n; gt.appendChild(a); gt.appendChild(f); gb.appendChild(gt);
+    }
+    var tr = el("tr"), nh = el("th", null, ed ? null : r[1]); nh.setAttribute("scope","row");
+    if (ed){
+      var inp = document.createElement("input"); inp.type = "text"; inp.value = r[1]; inp.maxLength = 40; inp.setAttribute("aria-label","Name");
+      inp.oninput = function(){ r[1] = inp.value; };
+      var x = el("button","cmox","×"); x.type = "button"; x.setAttribute("aria-label","Remove " + r[1]);
+      x.onclick = function(){ if (!/sure/.test(x.className)){ x.className += " sure"; x.textContent = "Remove?"; return; } ed(r); };
+      nh.appendChild(inp); nh.appendChild(x);
+    }
+    tr.appendChild(nh);
+    for (var j = 1; j <= n; j++) (function(k){
+      var td = el("td"); paint(td, r, k);
+      td.onclick = function(){ tap(r, k); paint(td, r, k); };
+      tr.appendChild(td);
+    })(key(j));
+    gb.appendChild(tr);
+  });
+  g.appendChild(gb);
+  return g;
+}
+function nurBlank(mk){ var a = []; for (var i = 0; i < nurDays(mk); i++) a.push("-"); return a.join(" "); }
+function nurStart(mk){
+  var have = nurStaff(mk), src = have;
+  if (!have.length){                       /* a new month starts with the latest month's names, and no duties */
+    var ms = Object.keys((NURSR && NURSR.months) || {}).sort(); src = ms.length ? NURSR.months[ms[ms.length - 1]] : [];
+  }
+  NUR_ED = {mk:mk, pen:"M", staff:src.map(function(r){ return [r[0], r[1], have.length ? r[2] : nurBlank(mk)]; })};
+  nurEdit(document.getElementById("nurRBox"));
+}
+function nurEdit(box){
+  var ed = NUR_ED; box.innerHTML = "";
+  box.appendChild(el("h2", null, "Edit nursing roster - " + ecroMonthName(ed.mk)));
+  box.appendChild(el("p","note","1. Choose a duty. 2. Tap the days it goes on. 3. Press Save. A dashed box needs checking on the paper: tap it with the right duty to clear it."));
+  var pens = el("div","nurpens"), sc = el("div","scroller");
+  function drawPens(){
+    pens.innerHTML = "";
+    ["M","E","N","O","EL","CL","ML","CCL","RH","-"].forEach(function(c){
+      var b = nurBtn(c === "-" ? "Clear" : c, ed.pen === c ? "primary" : "ghost", "nurPen" + (c === "-" ? "X" : c), function(){ ed.pen = c; drawPens(); });
+      b.title = NUR_FULL[c] || "Clear"; pens.appendChild(b);
+    });
+  }
+  function drawGrid(){
+    sc.innerHTML = "";
+    sc.appendChild(nurGrid(ed.mk, ed.staff, function(r, k){ var a = r[2].split(" "); a[+k.slice(8) - 1] = ed.pen; r[2] = a.join(" "); },
+      function(r){ ed.staff.splice(ed.staff.indexOf(r), 1); drawGrid(); }));
+  }
+  drawPens(); drawGrid(); box.appendChild(pens); box.appendChild(sc);
+  var bar = el("div","inline"); bar.style.marginTop = "10px";
+  var st = el("span","status"); st.id = "nurStat";
+  function say(t, bad){ st.textContent = t; st.className = "status" + (bad ? " bad" : ""); }
+  var save = nurBtn("Save", "primary", "nurSave", function(){
+    var seen = {}, err = "";
+    ed.staff.forEach(function(r){
+      var n = r[1].replace(/\s+/g, " ").trim(); r[1] = n;
+      if (!n) err = "A row has no name: type one, or remove the row.";
+      else if (seen[n.toLowerCase()]) err = n + " is written twice.";
+      seen[n.toLowerCase()] = 1;
+    });
+    if (!ed.staff.length) err = "Add at least one name.";
+    if (err){ say(err, true); return; }
+    save.disabled = true; say("Saving…");
+    STORE.saveNursr({month:ed.mk, staff:ed.staff}).then(function(res){
+      NURSR = res.nursr; STORE.keepLocal(); NUR_ED = null; NUR_VIEW = "M"; NUR_FROM = ed.mk + "-01"; renderNursr();
+    }, function(e){
+      save.disabled = false; var m = String((e && e.message) || e);
+      say(m === "role" ? "Only the nursing in-charge can change this roster." : m === "unreachable" ? "No connection just now - nothing was saved. Please try again." : "Could not save (" + m + ").", true);
+    });
+  });
+  bar.appendChild(nurBtn("+ SNO", "ghost", "nurAddS", function(){ ed.staff.push(["S","",nurBlank(ed.mk)]); drawGrid(); }));
+  bar.appendChild(nurBtn("+ Nursing officer", "ghost", "nurAddN", function(){ ed.staff.push(["N","",nurBlank(ed.mk)]); drawGrid(); }));
+  bar.appendChild(save);
+  bar.appendChild(nurBtn("Cancel", "ghost", "nurCancel", function(){ NUR_ED = null; renderNursr(); }));
+  bar.appendChild(st); box.appendChild(bar);
+}
+
 /* The ECRO roster is a screen of its own, like the PG and JR rosters: the
    address ends in #ecro, and nothing else of the roster page shows. */
 /* the ECRO screen: HOD Sir, faculty, the JR in-charge and the CMO in-charge.
@@ -2997,11 +3211,12 @@ function ecroFull(){ return HOD || ["faculty","maam","cmoic","office"].indexOf(R
 function ecroOn(){ return ecroFull() && !!(ECRO && (ecroMonths().length || ECRO.phone)); }
 function ecroScreen(){ return location.hash === "#ecro" && ecroOn(); }
 function cmorScreen(){ return location.hash === "#cmo" && cmorOn(); }
-function altScreen(){ return ecroScreen() ? "ecro" : cmorScreen() ? "cmo" : ""; }
+function altScreen(){ return ecroScreen() ? "ecro" : cmorScreen() ? "cmo" : nursrScreen() ? "nursing" : ""; }
 function applyEcroScreen(){
   var sc = altScreen(), was = document.body.getAttribute("data-screen") || "";
   document.body.classList.toggle("ecroscreen", sc === "ecro");
   document.body.classList.toggle("cmoscreen", sc === "cmo");
+  document.body.classList.toggle("nurscreen", sc === "nursing");
   document.body.classList.toggle("altscreen", !!sc);
   document.body.setAttribute("data-screen", sc);
   try { renderHeader(); } catch(e){}
@@ -3404,7 +3619,7 @@ var STORE = (function(){
     catch(e){ return null; }
   }
   function writeLocal(){
-    try { localStorage.setItem(KEY, JSON.stringify({config:CFG, data:DATA, ecro:ECRO, cmor:CMOR})); return true; }
+    try { localStorage.setItem(KEY, JSON.stringify({config:CFG, data:DATA, ecro:ECRO, cmor:CMOR, nursr:NURSR})); return true; }
     catch(e){ return false; }
   }
 
@@ -3472,13 +3687,13 @@ var STORE = (function(){
     /* what this phone held last time: shown at once, before the Sheet answers */
     loadLocal: function(){
       var o = readLocal();
-      if (o){ if (o.config) CFG = o.config; if (o.data) DATA = o.data; if (o.ecro) ECRO = o.ecro; if (o.cmor) CMOR = o.cmor; applyQ(); }
+      if (o){ if (o.config) CFG = o.config; if (o.data) DATA = o.data; if (o.ecro) ECRO = o.ecro; if (o.cmor) CMOR = o.cmor; if (o.nursr) NURSR = o.nursr; applyQ(); }
       return !!(o && o.config);
     },
     load: function(){
       var self = this;
       var o = readLocal();
-      if (o){ if (o.config) CFG = o.config; if (o.data) DATA = o.data; if (o.ecro) ECRO = o.ecro; if (o.cmor) CMOR = o.cmor; }
+      if (o){ if (o.config) CFG = o.config; if (o.data) DATA = o.data; if (o.ecro) ECRO = o.ecro; if (o.cmor) CMOR = o.cmor; if (o.nursr) NURSR = o.nursr; }
       if (!ENDPOINT) return Promise.resolve();
       self.shared = true;
       return call({action:"load", key:wkey(), both:"1"}).then(function(res){
@@ -3488,6 +3703,7 @@ var STORE = (function(){
         if (res.config) CFG = res.config;
         if (res.hasOwnProperty("ecro")) ECRO = res.ecro;     /* an older server does not send it: keep what we had */
         if (res.hasOwnProperty("cmor")) CMOR = res.cmor;
+        NURSR = res.nursr || null;                           /* sent to nursing only; anyone else's phone drops any old copy */
         ELSEWHERE = res.elsewhere || null;
         EMAILS = res.emails || null;
         FLAGS = res.flags || null;
@@ -3583,6 +3799,10 @@ var STORE = (function(){
     saveCmor: function(o){
       if (!ENDPOINT) return Promise.resolve({});
       return this.saveMonth("cmorpart", HOD ? HODKEY : PASSKEY, o);
+    },
+    saveNursr: function(o){
+      if (!ENDPOINT) return Promise.reject(new Error("role"));
+      return this.saveMonth("nursrpart", wkey(), o);
     },
     saveMonth: function(action, key, o){
       var body = JSON.stringify(o);
@@ -9547,7 +9767,7 @@ function renderHeader(){
       c = document.getElementById("hSub");
   if (a) a.textContent = CFG.dept.hospital + " · " + CFG.dept.department;
   var scr0 = (typeof altScreen === "function") ? altScreen() : "";
-  var ttl0 = scr0 === "cmo" ? "EMO Supervisor Duty Roster" : scr0 === "ecro" ? "ECRO Duty Roster" : CFG.dept.title;
+  var ttl0 = scr0 === "cmo" ? "EMO Supervisor Duty Roster" : scr0 === "nursing" ? "Nursing Duty Roster" : scr0 === "ecro" ? "ECRO Duty Roster" : CFG.dept.title;
   if (b) b.textContent = ttl0;
   try { document.title = ttl0; } catch(e){}
   if (c){
@@ -9561,13 +9781,14 @@ function renderHeader(){
       var list = both ? [["pg","PG roster"],["jr","JR roster"]] : [[CADRE, CADRE === "jr" ? "JR roster" : "PG roster"]];
       if (cTab) list.push(["cmo", (list.length + (eTab ? 1 : 0)) > 1 ? "EMO" : "EMO roster"]);
       if (eTab) list.push(["ecro","ECRO"]);
+      if (nursrOn()) list.push(["nursing","Nursing"]);
       list.forEach(function(t){
-        if (t[0] === "ecro" || t[0] === "cmo" || (eScr && CADRE === t[0])){
+        if (t[0] === "ecro" || t[0] === "cmo" || t[0] === "nursing" || (eScr && CADRE === t[0])){
           /* moving to and from the CMO and ECRO screens stays on this page */
-          var onE = (t[0] === "ecro" || t[0] === "cmo") ? scN === t[0] : false, y = document.createElement(onE ? "span" : "a");
+          var onE = (t[0] === "ecro" || t[0] === "cmo" || t[0] === "nursing") ? scN === t[0] : false, y = document.createElement(onE ? "span" : "a");
           y.className = "rtab" + (onE ? " on" : ""); y.setAttribute("role","tab");
           y.setAttribute("aria-selected", onE ? "true" : "false"); y.textContent = t[1];
-          if (!onE){ y.href = t[0] === "ecro" ? "#ecro" : t[0] === "cmo" ? "#cmo" : "#"; y.id = t[0] === "ecro" ? "tabEcro" : t[0] === "cmo" ? "tabCmo" : "tabBack"; }
+          if (!onE){ y.href = t[0] === "ecro" ? "#ecro" : t[0] === "cmo" ? "#cmo" : t[0] === "nursing" ? "#nursing" : "#"; y.id = t[0] === "ecro" ? "tabEcro" : t[0] === "cmo" ? "tabCmo" : t[0] === "nursing" ? "tabNursing" : "tabBack"; }
           tabs.appendChild(y);
           return;
         }
@@ -9942,7 +10163,7 @@ function renderAll(){
   var ab0 = document.getElementById("applyBtn");
   if (ab0 && CADRE === "jr") ab0.hidden = !can("leave");
   renderHeader(); renderNotices(); renderApprovals(); renderToday(); renderMine(); renderViews(); renderPdfMonths();
-  renderInd(); renderCounter(); renderLedger(); renderSpec(); renderEcro(); renderCmor();
+  renderInd(); renderCounter(); renderLedger(); renderSpec(); renderEcro(); renderCmor(); renderNursr();
   try { renderAbsList(); } catch(e){}
   try { makeoverLayout(); } catch(e){}
   var mm = document.getElementById("mnavMine"), msec = document.getElementById("mineSec");
@@ -10544,7 +10765,8 @@ function setRole(r){
   CMO  = (ROLE === "cmo"  && CADRE === "jr");
   CMOIC = (ROLE === "cmoic" && CADRE === "jr");
   /* on the PG roster the JR in-charge is simply faculty: look only */
-  NURSE = (ROLE === "nursing");
+  NURSE = (ROLE === "nursing" || ROLE === "nursingic");
+  NURSEIC = (ROLE === "nursingic");     /* SNO Sincy Biju: also edits the nursing roster */
   OFFICE = (ROLE === "office");         /* looks like the faculty, plus the people lists and the records */
   FAC  = (ROLE === "faculty") || OFFICE || (ROLE === "maam" && CADRE === "pg") || (ROLE === "cmoic" && CADRE === "pg") || NURSE;   /* both in-charges: look only on the PG roster */
   document.body.className = document.body.className.replace(/\bnurse\b/g, "").trim() + (NURSE ? " nurse" : "");
@@ -10578,10 +10800,10 @@ function wireGate(){
           return;
         }
         inp.value = ""; say("");
-        UNLOCKED = (r !== "faculty" && r !== "nursing"); setRole(r);
+        UNLOCKED = (r !== "faculty" && r !== "nursing" && r !== "nursingic"); setRole(r);
         afterOpen();
         try { localStorage.setItem(lsName("rml_role"), r); } catch(e){}
-        if (r === "hod" || r === "faculty" || r === "pg" || r === "maam" || r === "nursing" || r === "office"){
+        if (r === "hod" || r === "faculty" || r === "pg" || r === "maam" || r === "nursing" || r === "nursingic" || r === "office"){
           if (STORE.lastOther){ useOther(STORE.lastOther); renderAll(); } else loadOther();
         }
       });
@@ -10632,7 +10854,7 @@ function checkHodLater(){
 }
 function useRole(r){
   if (r === "hod"){ HODAUTH = true; UNLOCKED = true; syncHod(); }
-  else UNLOCKED = (r !== "faculty" && r !== "nursing");
+  else UNLOCKED = (r !== "faculty" && r !== "nursing" && r !== "nursingic");
   setRole(r);
 }
 function useOther(o){
