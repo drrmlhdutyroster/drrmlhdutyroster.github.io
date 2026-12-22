@@ -345,6 +345,8 @@ body.locked .adminbar #setupToggle{display:none}
 .chip .formbtn{font-family:var(--font);font-size:12px;font-weight:600;
   letter-spacing:0;text-transform:none;padding:0 5px;min-width:0;min-height:0;
   border:1px solid currentColor;border-radius:2px;background:transparent;margin-left:4px}
+/* HOD Sir's Approve / Not approved on a leave: clear buttons, also on a greyed waiting entry */
+.chip .formbtn.hoddec{background:var(--panel);color:var(--accent);border:1px solid var(--accent);opacity:1;padding:4px 10px;min-height:30px;font-style:normal}
 @media print{.chip .formbtn{display:none}}
 
 /* the passphrase lives on its own, away from the roster settings */
@@ -1074,6 +1076,39 @@ body.locked .addmenu{display:none}
 .nurgrid th input{width:150px;font-size:16px;padding:4px 6px;min-height:0}
 .nurgrid td{vertical-align:middle}
 .nurgrid th .cmox{min-height:32px;margin-left:4px;padding:3px 8px}
+.nurcard{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:12px 14px;margin:0 0 12px}
+#nurRBox h3{font-size:15px;margin:0 0 8px}
+.nurcard .note{margin:6px 0 0}
+.nurf label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:3px}
+.nurf select,.nurf input{width:100%;font-size:16px;min-height:42px}
+.nurform{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px}
+#nurIam .nurf{max-width:320px}
+.nurmine{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:10px}
+.nurmine div{border:1px solid var(--rule);border-radius:6px;padding:6px 8px}
+.nurmine small{display:block;font-size:12.5px;color:var(--muted)}
+.nurmine b{font-size:15px}
+.nurmine .cm-M{background:var(--green-bg)}.nurmine .cm-E{background:var(--warn-bg)}.nurmine .cm-N{background:var(--red-bg)}
+.nureff{margin:4px 0;font-size:15px}
+.nurwarn{margin:3px 0;font-size:12.5px;color:var(--warn-ink)}
+.nurgood{font-size:12.5px;color:var(--green-ink)}
+.nurx .inline{margin-top:8px}
+.nursugg label{display:block;padding:6px 0;font-size:15px}
+.nursugg label small{display:block;margin-left:24px}
+.nursugg input{width:18px;height:18px;min-height:0;vertical-align:-3px}
+.nurp{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--rule)}
+.nurp>span:first-child{font-weight:600;min-width:150px;flex:1}
+.nurp i{font-style:normal;font-size:11px;color:var(--accent);border:1px solid currentColor;border-radius:9px;padding:0 6px;margin-left:5px}
+.nurp label{font-size:12.5px;color:var(--muted)}
+.nurp input{width:18px;height:18px;min-height:0;vertical-align:-3px}
+.nurlv{border-collapse:collapse;width:100%;background:var(--panel);font-size:14px}
+.nurlv th,.nurlv td{border:1px solid var(--rule);padding:6px 8px;text-align:left;color:var(--ink);background:none}
+.nurlv small{display:block;font-weight:400;color:var(--muted)}
+.nurme{font-weight:700;color:var(--accent)}
+.nurgrid tr.nurmerow th[scope=row]{background:var(--accent);color:var(--accent-ink)}
+.nurgrid td.nurt{cursor:default;font-weight:600}
+.nurgrid td.nurover,.nurlv td.nurover{background:var(--warn-bg);color:var(--warn-ink);font-weight:700}
+.nurgrid td.nurxd{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+@media (max-width:700px){.nurmine{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .nurpens{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;background:var(--ground)}
 .nurpens button{min-height:40px;padding:6px 12px}
 @media (max-width:480px){
@@ -3033,7 +3068,7 @@ function nurKind(c){ return !c ? "" : /^[MENO]$/.test(c) ? c : "L"; }
 function nurOn(k, s){ return nurStaff(k.slice(0,7)).filter(function(r){ return nurKind(nurCode(r, k)) === s; }); }
 function nurWho(k, s, cls){
   var b = el("div", cls), list = nurOn(k, s);
-  list.forEach(function(r){ var x = el("span", null, r[1]); if (r[0] === "S") x.appendChild(el("i", null, "SNO")); b.appendChild(x); });
+  list.forEach(function(r){ var x = el("span", r[1] === NUR_ME ? "nurme" : null, r[1]); if (r[0] === "S") x.appendChild(el("i", null, "SNO")); b.appendChild(x); });
   if (!list.length) b.textContent = "-";
   return b;
 }
@@ -3044,6 +3079,269 @@ function nurGiven(k){ return nurStaff(k.slice(0,7)).some(function(r){ return nur
 function nurDay(k){ var d = new Date(msOf(k)); return DOW[d.getUTCDay()] + " " + d.getUTCDate() + " " + MON[d.getUTCMonth()]; }
 function nurMonthStep(mk, n){ return new Date(Date.UTC(+mk.slice(0,4), +mk.slice(5) - 1 + n, 1)).toISOString().slice(0,7); }
 function nurBtn(t, cls, id, fn){ var b = el("button", cls + " noprint", t); b.type = "button"; if (id) b.id = id; b.onclick = fn; return b; }
+/* ---- "I am", exchanges, leave record, Setup and the monthly draft (22 Dec 2026) ---- */
+var NUR_ME = ""; try { NUR_ME = localStorage.getItem("rml_nur_me") || ""; } catch(e){}
+var NUR_MSG = "", NUR_ASK = {};
+var NUR_ERR = {role:"Only the nursing in-charge can do this.", unreachable:"No connection just now - nothing was saved. Please try again.", past:"That day is over.", noduty:"One of them is on leave, or has no duty entered, on that day.",
+  sameduty:"Both have the same duty that day, so there is nothing to exchange.", same:"Choose two different people.", name:"Choose a name.", already:"There is already a request waiting for that day.", decided:"This one is already decided.",
+  changed:"The roster was changed meanwhile. Please open it again.", twice:"That name is already on the roster.", busy:"Somebody else is saving. Please try again.", missing:"Not found. Please refresh."};
+function nurErr(e){ var m = String((e && e.message) || e); return NUR_ERR[m] || "Could not save (" + m + ")."; }
+function nurRow(n, k){ return nurStaff(k.slice(0,7)).filter(function(r){ return r[1] === n; })[0] || null; }
+function nurOf(n, k){ var r = nurRow(n, k); return r ? nurCode(r, k) : ""; }
+function nurWord(c){ return c === "O" ? "off" : NUR_FULL[c] || "no duty"; }
+function nurRules(){ return (NURSR && NURSR.rules) || {off:8, night:5, E:4, N:3}; }
+function nurFree(r){ return r[0] === "S" || (NURSR.free || []).indexOf(r[1]) >= 0; }
+function nurCount(r, c){ return r[2].replace(/[?]/g, "").split(" ").filter(function(x){ return x === c; }).length; }
+function nurPeople(){       /* today's list: this month, else the latest one */
+  var ms = Object.keys(NURSR.months || {}).sort(), mk = todayKey().slice(0,7), l = nurStaff(mk);
+  if (!l.length && ms.length) l = NURSR.months[ms[ms.length - 1]];
+  return l.filter(function(r){ return !(NURSR.gone || {})[r[1]]; });
+}
+function nurSel(id, opts, val, fn){
+  var s = document.createElement("select"); s.id = id;
+  opts.forEach(function(o){ var x = document.createElement("option"); x.value = o[0]; x.textContent = o[1]; s.appendChild(x); });
+  s.value = val; if (s.selectedIndex < 0) s.selectedIndex = 0;
+  s.onchange = function(){ fn(s.value); }; return s;
+}
+function nurField(t, s){ var d = el("div","nurf"), l = el("label", null, t); l.htmlFor = s.id; d.appendChild(l); d.appendChild(s); return d; }
+function nurIam(box){
+  var ppl = nurPeople(), today = todayKey(), names = ppl.map(function(r){ return r[1]; });
+  if (NUR_ME && names.indexOf(NUR_ME) < 0) NUR_ME = "";
+  var c = el("div","nurcard"); c.id = "nurIam";
+  c.appendChild(nurField("I am", nurSel("nurMe", [["","Choose your name"]].concat(names.map(function(n){ return [n, n]; })), NUR_ME, function(v){
+    NUR_ME = v; NUR_ASK = {}; try { if (v) localStorage.setItem("rml_nur_me", v); else localStorage.removeItem("rml_nur_me"); } catch(e){}
+    renderNursr();
+  })));
+  if (NUR_ME){
+    var w = el("div","nurmine");
+    for (var i = 0; i < 7; i++){
+      var k = iso(msOf(today) + i * DAY), cd = nurOf(NUR_ME, k), kd = nurKind(cd), d = el("div","cm-" + (kd || "none"));
+      d.appendChild(el("small", null, i ? nurDay(k) : "Today")); d.appendChild(el("b", null, cd ? kd === "L" ? "Leave" : nurWord(cd).charAt(0).toUpperCase() + nurWord(cd).slice(1) : "-")); w.appendChild(d);
+    }
+    c.appendChild(w);
+    var r = nurRow(NUR_ME, today);
+    if (r) c.appendChild(el("p","note", ecroMonthName(today.slice(0,7)) + ": " + nurCount(r, "O") + " offs, " + nurCount(r, "N") + " nights."));
+  }
+  box.appendChild(c);
+}
+/* what an exchange would break: swap the codes on those days, then look */
+function nurIssues(a, b, ds){
+  var out = [], R = nurRules();
+  [[a, b],[b, a]].forEach(function(z){
+    var n = z[0], r = nurRow(n, ds[0]);
+    function at(k){ return nurOf(ds.indexOf(k) >= 0 ? z[1] : n, k); }
+    ds.forEach(function(k){
+      var p = at(iso(msOf(k) - DAY)), c = at(k), x = at(iso(msOf(k) + DAY));
+      if (p === "N" && /[ME]/.test(c)) out.push(n + " works the day after a night");
+      if (c === "N" && /[ME]/.test(x)) out.push(n + " has no off after the night of " + nurDay(k));
+    });
+    if (!r) return;
+    var mk = ds[0].slice(0,7), dN = 0, dO = 0;
+    ds.forEach(function(k){ if (k.slice(0,7) !== mk) return; var o = nurOf(n, k), c = at(k); dN += (c === "N") - (o === "N"); dO += (c === "O") - (o === "O"); });
+    if (dN && !nurFree(r) && nurCount(r, "N") + dN !== R.night) out.push(n + " will have " + (nurCount(r, "N") + dN) + " nights (normal " + R.night + ")");
+    if (dO && nurCount(r, "O") + dO !== R.off) out.push(n + " will have " + (nurCount(r, "O") + dO) + " offs (normal " + R.off + ")");
+  });
+  return out.filter(function(x, i){ return out.indexOf(x) === i; });
+}
+function nurSuggest(a, k){
+  var me = nurRow(a, k), c = nurOf(a, k); if (!me) return [];
+  return nurStaff(k.slice(0,7)).filter(function(r){ var x = nurCode(r, k); return r[1] !== a && r[0] === me[0] && !(NURSR.gone || {})[r[1]] && /^[MENO]$/.test(x) && x !== c; })
+    .map(function(r){ return {n:r[1], c:nurCode(r, k), bad:nurIssues(a, r[1], [k])}; }).sort(function(p, q){ return p.bad.length - q.bad.length; });
+}
+function nurDo(o, okMsg, st){
+  st.textContent = "Saving\u2026"; st.className = "status";
+  return STORE.nursx(o).then(function(){ NUR_MSG = okMsg; NUR_ASK = {}; renderNursr(); }, function(e){ st.textContent = nurErr(e); st.className = "status bad"; });
+}
+function nurOpenX(){ return (NURSR.x || []).filter(function(x){ return x.status === "wait" || (x.status === "ask" && !(x.suggest || []).length); }).length; }
+function nurXView(box){
+  var today = todayKey(), a = NURSEIC ? NUR_ASK.a || "" : NUR_ME, names = nurPeople().map(function(r){ return r[1]; });
+  if (NUR_MSG){ box.appendChild(el("p","status", NUR_MSG)); NUR_MSG = ""; }
+  /* ---- ask ---- */
+  var f = el("div","nurcard"); f.id = "nurAsk";
+  f.appendChild(el("h3", null, NURSEIC ? "Enter an exchange" : "Ask for an exchange"));
+  if (!NURSEIC && !a) f.appendChild(el("p","note","First choose your name in \u201cI am\u201d above."));
+  else {
+    var g = el("div","nurform");
+    if (NURSEIC) g.appendChild(nurField("Who", nurSel("nurXa", [["","Choose"]].concat(names.map(function(n){ return [n, n]; })), a, function(v){ NUR_ASK = {a:v}; renderNursr(); })));
+    var ds = [], i, k;
+    if (a) for (i = 0; i < 62; i++){ k = iso(msOf(today) + i * DAY); if (/^[MENO]$/.test(nurOf(a, k))) ds.push([k, nurDay(k) + " - " + nurWord(nurOf(a, k))]); }
+    var d1 = NUR_ASK.d1 || "", b = NUR_ASK.b || "", d2 = NUR_ASK.d2 || "";
+    g.appendChild(nurField(NURSEIC ? "Day" : "My duty on", nurSel("nurXd", [["","Choose the day"]].concat(ds), d1, function(v){ NUR_ASK.d1 = v; NUR_ASK.b = NUR_ASK.d2 = ""; renderNursr(); })));
+    if (d1){
+      var cand = nurSuggest(a, d1);
+      g.appendChild(nurField("With", nurSel("nurXb", [["", NURSEIC ? "Choose (best first)" : "Ask the in-charge to suggest"]].concat(cand.map(function(x){ return [x.n, x.n + " - " + nurWord(x.c) + (x.bad.length ? "" : " \u2713")]; })), b, function(v){ NUR_ASK.b = v; NUR_ASK.d2 = ""; renderNursr(); })));
+      if (b){
+        var back = ds.filter(function(x){ var c = nurOf(b, x[0]); return x[0] !== d1 && /^[MENO]$/.test(c) && c !== nurOf(a, x[0]); }).map(function(x){ return [x[0], nurDay(x[0]) + " - " + a + " " + nurWord(nurOf(a, x[0])) + ", " + b + " " + nurWord(nurOf(b, x[0]))]; });
+        g.appendChild(nurField("Also exchange back on (if needed)", nurSel("nurXr", [["","Not needed"]].concat(back), d2, function(v){ NUR_ASK.d2 = v; renderNursr(); })));
+      }
+    }
+    f.appendChild(g);
+    if (d1 && b){
+      var days = d2 ? [d1, d2] : [d1];
+      days.forEach(function(k){ f.appendChild(el("p","nureff", nurDay(k) + ": " + a + " " + nurWord(nurOf(b, k)) + ", " + b + " " + nurWord(nurOf(a, k)))); });
+      nurIssues(a, b, days).forEach(function(t){ f.appendChild(el("p","nurwarn", t)); });
+    }
+    var st = el("span","status"), bar = el("div","inline"), send = nurBtn(NURSEIC ? "Save exchange" : "Send to the in-charge", "primary", "nurXsend", function(){
+      send.disabled = true;
+      nurDo({op:"ask", a:a, b:b, d1:d1, d2:d2}, NURSEIC ? "Exchange saved. The roster is changed." : "Sent. The roster changes only after the in-charge approves.", st).then(function(){ send.disabled = false; });
+    });
+    send.disabled = !d1 || (NURSEIC && !b);
+    bar.appendChild(send); bar.appendChild(st); f.appendChild(bar);
+  }
+  /* ---- the list ---- */
+  var list = (NURSR.x || []).slice().sort(function(p, q){ return p.d1 < q.d1 ? 1 : p.d1 > q.d1 ? -1 : 0; });
+  function open(x){ return x.status === "ask" || x.status === "wait"; }
+  var mine = list.filter(function(x){ return open(x) && (NURSEIC || x.a === NUR_ME || x.b === NUR_ME); }), rest = list.filter(function(x){ return !open(x) && (NURSEIC || x.status === "approved" || x.a === NUR_ME); });
+  var w = el("div"); w.id = "nurXopen";
+  if (mine.length || NURSEIC) w.appendChild(el("h3", null, NURSEIC ? "Waiting for you" : "Waiting"));
+  if (NURSEIC && !mine.length) w.appendChild(el("p","note","Nothing is waiting."));
+  mine.forEach(function(x){ w.appendChild(nurXcard(x)); });
+  if (NURSEIC){ box.appendChild(w); box.appendChild(f); } else { box.appendChild(f); box.appendChild(w); }
+  if (rest.length){ var h = el("div"); h.id = "nurXdone"; h.appendChild(el("h3", null, "Exchanges")); rest.slice(0, 40).forEach(function(x){ h.appendChild(nurXcard(x)); }); box.appendChild(h); }
+}
+function nurXcard(x){
+  var c = el("div","nurcard nurx " + x.status), st = el("span","status"), bar = el("div","inline"), mk = x.d1.slice(0,7), ds = x.d2 ? [x.d1, x.d2] : [x.d1];
+  function act(t, cls, o, msg, twice){
+    var armed = !twice, b = nurBtn(t, cls, null, function(){
+      if (!armed){ armed = true; b.textContent = "Tap again: " + t; setTimeout(function(){ armed = false; b.textContent = t; }, 5000); return; }
+      b.disabled = true; o.id = x.id; o.month = mk; nurDo(o, msg, st).then(function(){ b.disabled = false; });
+    });
+    bar.appendChild(b);
+  }
+  c.appendChild(el("b", null, x.a + (x.b ? " \u2194 " + x.b : " - needs a name")));
+  ds.forEach(function(k, i){
+    var w = x.was && x.was[i], ca = w ? w[1] : nurOf(x.a, k), cb = w ? w[2] : x.b ? nurOf(x.b, k) : "";
+    c.appendChild(el("p","nureff", nurDay(k) + ": " + x.a + " " + nurWord(ca) + (cb ? " \u2192 " + nurWord(cb) + ", " + x.b + " " + nurWord(cb) + " \u2192 " + nurWord(ca) : "")));
+  });
+  var last = (x.log || [])[x.log.length - 1] || {}, WORDS = {wait:"Waiting for the in-charge", ask:(x.suggest || []).length ? "The in-charge has suggested names" : "Waiting for the in-charge to suggest a name", approved:"Approved", declined:"Not approved", withdrawn:"Taken back", undone:"Undone"};
+  c.appendChild(el("p","note", WORDS[x.status] + (last.at ? " \u00b7 " + last.by + ": " + (last.did || "") + ", " + fmt(Date.parse(last.at)) : "")));
+  if (x.status === "wait" && x.b && NURSEIC) nurIssues(x.a, x.b, ds).forEach(function(t){ c.appendChild(el("p","nurwarn", t)); });
+  if (x.status === "wait" && NURSEIC) act("Approve", "primary", {op:"approve"}, "Approved. The roster is changed.");
+  if ((x.status === "wait" || x.status === "ask") && NURSEIC){
+    act("Not approved", "ghost", {op:"decline"}, "Marked not approved.");
+    var sg = el("div","nursugg"), pick = (x.suggest || []).slice(), cand = nurSuggest(x.a, x.d1);
+    sg.appendChild(el("p","note", x.status === "ask" ? "Who can exchange with " + x.a + "? Tick up to 6 names (best first), then press Suggest." : "Or suggest somebody else:"));
+    cand.forEach(function(z, i){
+      var l = el("label", i > 7 ? "more" : null), q = document.createElement("input"); q.type = "checkbox"; q.checked = pick.indexOf(z.n) >= 0;
+      q.onchange = function(){ if (q.checked) pick.push(z.n); else pick.splice(pick.indexOf(z.n), 1); };
+      l.appendChild(q); l.appendChild(document.createTextNode(" " + z.n + " - " + nurWord(z.c))); l.appendChild(el("small", z.bad.length ? "nurwarn" : "nurgood", z.bad.length ? z.bad.join("; ") : "fits the rules")); sg.appendChild(l);
+    });
+    var sb = nurBtn("Suggest", "ghost", null, function(){
+      if (!pick.length || pick.length > 6){ st.textContent = pick.length ? "Tick 6 names at most." : "Tick at least one name."; st.className = "status bad"; return; }
+      nurDo({op:"suggest", id:x.id, month:mk, names:pick}, "Sent to " + x.a + ".", st);
+    });
+    sg.appendChild(sb);
+    if (x.status === "wait"){ sg.hidden = true; bar.appendChild(nurBtn("Suggest others", "ghost", null, function(){ sg.hidden = !sg.hidden; })); }
+    c.appendChild(sg);
+  }
+  if (!NURSEIC && x.a === NUR_ME && x.status === "ask") (x.suggest || []).forEach(function(n){ act("Choose " + n + " (" + nurWord(nurOf(n, x.d1)) + ")", "primary", {op:"pick", b:n}, "Sent to the in-charge for approval."); });
+  if (!NURSEIC && x.a === NUR_ME && (x.status === "ask" || x.status === "wait")) act("Take back", "ghost", {op:"withdraw"}, "Taken back.", true);
+  if (NURSEIC && x.status === "approved") act("Undo", "ghost", {op:"undo"}, "Undone. The roster is back as it was.", true);
+  bar.appendChild(st); c.appendChild(bar);
+  return c;
+}
+/* the in-charge's leave record: counted from the roster by itself */
+function nurLeaveView(box){
+  var y = NUR_FROM.slice(0,4), ms = Object.keys(NURSR.months || {}).filter(function(m){ return m.slice(0,4) === y; }).sort(), ppl = {}, order = [];
+  ms.forEach(function(m){ NURSR.months[m].forEach(function(r){ if (!ppl[r[1]]){ ppl[r[1]] = {}; order.push(r[1]); } r[2].replace(/[?]/g, "").split(" ").forEach(function(c){ ppl[r[1]][c] = (ppl[r[1]][c] || 0) + 1; }); }); });
+  box.appendChild(el("p","note","Leave taken in " + y + ", counted from the roster (" + (ms.map(ecroMonthName).join(", ") || "nothing entered yet") + "). Leave of months not entered here is not counted. EL and ML carry forward."));
+  var t = el("table","nurlv"), hr = el("tr"), th = el("thead"), tb = el("tbody"), sc = el("div","scroller");
+  [["Name",""],["CL","8 a year"],["RH","2 a year"],["EL","30 a year"],["ML","20 half-days a year"],["CCL","female staff"]].forEach(function(z){ var h = el("th", null, z[0]); if (z[1]) h.appendChild(el("small", null, z[1])); hr.appendChild(h); });
+  th.appendChild(hr); t.appendChild(th);
+  order.forEach(function(n){ var tr = el("tr"); tr.appendChild(el("th", null, n)); ["CL","RH","EL","ML","CCL"].forEach(function(c){ var v = ppl[n][c] || 0; tr.appendChild(el("td", (c === "CL" && v > 8) || (c === "RH" && v > 2) ? "nurover" : null, v ? v + (v === 1 ? " day" : " days") : "-")); }); tb.appendChild(tr); });
+  t.appendChild(tb); sc.appendChild(t); box.appendChild(sc);
+}
+/* the in-charge's Setup: the staff list and the monthly rules */
+function nurSetupView(box){
+  var st = el("span","status"), R = nurRules(), c = el("div","nurcard"), inp = document.createElement("input"), grp = "N";
+  if (NUR_MSG){ box.appendChild(el("p","status", NUR_MSG)); NUR_MSG = ""; }
+  c.appendChild(el("h3", null, "Add a person"));
+  inp.type = "text"; inp.id = "nurNew"; inp.maxLength = 40;
+  var g = el("div","nurform"); g.appendChild(nurField("Name", inp));
+  g.appendChild(nurField("Post", nurSel("nurNewG", [["N","Nursing officer"],["S","SNO"]], grp, function(v){ grp = v; }))); c.appendChild(g);
+  c.appendChild(nurBtn("Add", "primary", "nurAdd", function(){ nurDo({op:"add", n:inp.value, g:grp}, "Added. Put in the duties with Edit.", st); }));
+  c.appendChild(st); box.appendChild(c);
+  var l = el("div","nurcard"); l.id = "nurPeople"; l.appendChild(el("h3", null, "On the roster"));
+  l.appendChild(el("p","note","Remove: the days already worked stay on record; from today the person has no duties and is not in new months."));
+  nurPeople().forEach(function(r){
+    var d = el("div","nurp"), n = el("span", null, r[1]), s2 = el("span","status"), armed = false;
+    if (r[0] === "S") n.appendChild(el("i", null, "SNO")); d.appendChild(n);
+    if (r[0] !== "S"){
+      var lb = el("label"), q = document.createElement("input"); q.type = "checkbox"; q.checked = (NURSR.free || []).indexOf(r[1]) >= 0;
+      q.onchange = function(){ nurDo({op:"free", n:r[1], on:q.checked}, "Saved.", s2); };
+      lb.appendChild(q); lb.appendChild(document.createTextNode(" not bound to " + R.night + " nights")); d.appendChild(lb);
+    }
+    var x = nurBtn("Remove", "ghost", null, function(){ if (!armed){ armed = true; x.textContent = "Tap again to remove"; setTimeout(function(){ armed = false; x.textContent = "Remove"; }, 5000); return; } nurDo({op:"remove", n:r[1]}, r[1] + " removed from today.", s2); });
+    d.appendChild(x); d.appendChild(s2); l.appendChild(d);
+  });
+  box.appendChild(l);
+  var u = el("div","nurcard"), ug = el("div","nurform"), us = el("span","status"), F = {}; u.appendChild(el("h3", null, "Monthly rules"));
+  [["off","Offs each (night offs included)"],["night","Nights each"],["E","On evening each day"],["N","On night each day"]].forEach(function(z){ var i = document.createElement("input"); i.type = "number"; i.min = 0; i.max = 31; i.id = "nurR" + z[0]; i.value = R[z[0]]; F[z[0]] = i; ug.appendChild(nurField(z[1], i)); });
+  u.appendChild(ug); u.appendChild(nurBtn("Save rules", "ghost", "nurRules", function(){ nurDo({op:"rules", rules:{off:+F.off.value, night:+F.night.value, E:+F.E.value, N:+F.N.value}}, "Rules saved.", us); })); u.appendChild(us); box.appendChild(u);
+}
+/* A draft for a month: fills only the blank days, so leave and wishes typed in first
+   are kept. Nights in pairs with an off after; then the offs, spread out; then evenings;
+   the rest is morning. Many tries, the best one is kept. The in-charge corrects it. */
+function nurDraft(mk, staff, R){
+  var n = nurDays(mk), prev = nurMonthStep(mk, -1), pd = nurDays(prev), best = null, bestS = 1e9;
+  var before = staff.map(function(r){ var p = nurRow(r[1], prev + "-01"), a = p ? p[2].replace(/[?]/g, "").split(" ") : []; return [a[pd - 2] || "-", a[pd - 1] || "-"]; });
+  var fixed = staff.map(function(r){ return r[2].replace(/[?]/g, "").split(" "); });
+  for (var t = 0; t < 250; t++){
+    var g = fixed.map(function(a){ return a.slice(); }), s = 0, d, i, o;
+    var at = function(i, d){ return d < 0 ? before[i][d + 2] || "-" : d >= n ? "-" : g[i][d]; };
+    var cnt = function(i, c){ return g[i].filter(function(x){ return x === c; }).length; };
+    var isN = staff.map(function(r){ return r[0] !== "S"; }), fr = staff.map(function(r){ return nurFree(r); });
+    /* nights */
+    for (d = 0; d < n; d++){
+      var need = R.N - g.filter(function(a, i){ return isN[i] && a[d] === "N"; }).length, c = [];
+      for (i = 0; i < g.length; i++){
+        if (at(i, d) === "-" && at(i, d - 1) === "N") c.push([i, at(i, d - 2) === "N" ? 99 : 0]);
+        else if (at(i, d) === "-" && isN[i]){
+          var gap = 0; while (gap < 9 && d - 1 - gap >= -2 && at(i, d - 1 - gap) !== "N") gap++;
+          c.push([i, gap < 4 ? 40 : 8]);
+        }
+      }
+      c = c.filter(function(z){ return z[1] < 99 && isN[z[0]] && !/^[ME]$/.test(at(z[0], d + 1)); }).map(function(z){
+        var left = R.night - cnt(z[0], "N"), room = 0; for (var q = d; q < n; q++) if (g[z[0]][q] === "-") room++;
+        return [z[0], z[1] + (left <= 0 ? 60 : -left * 3) + (fr[z[0]] ? 6 : 0) + room * 0.35 + Math.random() * 5];
+      }).sort(function(p, q){ return p[1] - q[1]; });
+      for (o = 0; o < need && o < c.length; o++) g[c[o][0]][d] = "N";
+      for (i = 0; i < g.length; i++) if (g[i][d] === "-" && at(i, d - 1) === "N") g[i][d] = "O";
+    }
+    /* offs */
+    var tot = []; for (d = 0; d < n; d++) tot[d] = g.filter(function(a){ return /^(O|EL|CL|ML|CCL|RH)$/.test(a[d]); }).length;
+    var more = true;
+    while (more){
+      more = false;
+      staff.map(function(r, i){ return i; }).sort(function(){ return Math.random() - 0.5; }).forEach(function(i){
+        if (cnt(i, "O") >= R.off) return;
+        var pick = -1, sc = -1e9;
+        for (var d = 0; d < n; d++) if (g[i][d] === "-"){
+          var a = 0, b = 0; while (a < 12 && d - 1 - a >= 0 && /^[-MEN]$/.test(g[i][d - 1 - a])) a++; while (b < 12 && d + 1 + b < n && /^[-MEN]$/.test(g[i][d + 1 + b])) b++;
+          var v = Math.min(a, b) * 2 + (a + b) - tot[d] * 2.2 + (!isN[i] && new Date(Date.UTC(+mk.slice(0,4), +mk.slice(5) - 1, d + 1)).getUTCDay() === 0 ? 4 : 0) + Math.random();
+          if (v > sc){ sc = v; pick = d; }
+        }
+        if (pick >= 0){ g[i][pick] = "O"; tot[pick]++; more = true; }
+      });
+    }
+    /* evenings, then mornings */
+    for (d = 0; d < n; d++){
+      var ne = R.E - g.filter(function(a, i){ return isN[i] && a[d] === "E"; }).length;
+      g.map(function(a, i){ return i; }).filter(function(i){ return isN[i] && g[i][d] === "-"; }).map(function(i){ return [i, cnt(i, "E") - (at(i, d - 1) === "E" ? 2 : 0) + Math.random()]; })
+        .sort(function(p, q){ return p[1] - q[1]; }).slice(0, Math.max(0, ne)).forEach(function(z){ g[z[0]][d] = "E"; });
+      for (i = 0; i < g.length; i++) if (g[i][d] === "-") g[i][d] = "M";
+      s += Math.abs(R.N - g.filter(function(a, i){ return isN[i] && a[d] === "N"; }).length) * 30 + Math.abs(R.E - g.filter(function(a, i){ return isN[i] && a[d] === "E"; }).length) * 30;
+      var mo = g.filter(function(a){ return a[d] === "M"; }).length; s += mo < 5 ? (5 - mo) * 6 : 0;
+    }
+    for (i = 0; i < g.length; i++){
+      if (isN[i] && !fr[i]) s += Math.abs(cnt(i, "N") - R.night) * 12;
+      s += Math.abs(cnt(i, "O") - R.off) * 12;
+      var run = 0; for (d = 0; d < n; d++){ if (/^[MEN]$/.test(g[i][d])){ run++; if (run > 6) s += 4; } else run = 0; if (/^[ME]$/.test(g[i][d]) && at(i, d - 1) === "N") s += 25; }
+    }
+    if (s < bestS){ bestS = s; best = g; }
+  }
+  return best.map(function(a, i){ var o = staff[i][2].split(" "); return a.map(function(c, d){ return o[d] === "-" ? c : o[d]; }).join(" "); });
+}
 function renderNursr(){
   var sec = document.getElementById("nurRSec"), box = document.getElementById("nurRBox");
   if (!sec || !box) return;
@@ -3053,6 +3351,7 @@ function renderNursr(){
   if (NUR_ED && NURSEIC){ if (!document.getElementById("nurSave")) nurEdit(box); return; }   /* a refresh never touches an edit in progress */
   box.innerHTML = "";
   var today = todayKey(); if (!NUR_FROM) NUR_FROM = today;
+  nurIam(box);
   box.appendChild(el("h2", null, "On duty today - " + nurDay(today)));
   if (!nurGiven(today)) box.appendChild(el("p","note","Today's nursing duties are not entered yet."));
   else {
@@ -3068,12 +3367,16 @@ function renderNursr(){
     box.appendChild(c);
   }
   var month = NUR_VIEW === "M", mk = NUR_FROM.slice(0,7), top = el("div","bar ecbar");
-  [["7","7 days"],["M","Month"]].forEach(function(v){
+  var ox = nurOpenX();
+  [["7","7 days"],["M","Month"],["X","Exchanges" + (NURSEIC && ox ? " (" + ox + ")" : "")]].concat(NURSEIC ? [["L","Leave record"],["S","Setup"]] : []).forEach(function(v){
     top.appendChild(nurBtn(v[1], NUR_VIEW === v[0] ? "primary" : "ghost", "nurV" + v[0], function(){ NUR_VIEW = v[0]; NUR_PICK = ""; renderNursr(); }));
   });
   top.appendChild(el("span","grow"));
   if (NURSEIC) top.appendChild(nurBtn("Edit " + ecroMonthName(mk), "ghost", "nurEdit", function(){ nurStart(mk); }));
   box.appendChild(top);
+  if (NUR_VIEW === "X"){ nurXView(box); return; }
+  if (NURSEIC && NUR_VIEW === "L"){ nurLeaveView(box); return; }
+  if (NURSEIC && NUR_VIEW === "S"){ nurSetupView(box); return; }
   var nav = el("div","bar"), end = iso(msOf(NUR_FROM) + 6 * DAY);
   function go(n){ NUR_PICK = ""; NUR_FROM = month ? nurMonthStep(mk, n) + "-01" : iso(msOf(NUR_FROM) + n * 7 * DAY); renderNursr(); }
   nav.appendChild(nurBtn("← Earlier", "ghost", "nurPrev", function(){ go(-1); }));
@@ -3115,21 +3418,36 @@ function renderNursr(){
 function nurGrid(mk, staff, tap, ed){
   var g = el("table","cmorgrid nurgrid"), gh = el("thead"), gr = el("tr"), gb = el("tbody"), n = nurDays(mk), today = todayKey(), last = "";
   gr.appendChild(el("th","plain","Name"));
+  var R = nurRules(), foot = {}, xd = {};
+  if (!ed) (NURSR.x || []).forEach(function(x){ if (x.status === "approved") (x.was || []).forEach(function(z){ xd[x.a + z[0]] = xd[x.b + z[0]] = 1; }); });
+  function tally(r, a, b){
+    var o = nurCount(r, "O"), nn = nurCount(r, "N"), full = r[2].split(" ").indexOf("-") < 0;
+    a.textContent = o; b.textContent = nn;
+    a.className = "nurt" + (NURSEIC && full && o !== R.off ? " nurover" : ""); b.className = "nurt" + (NURSEIC && full && !nurFree(r) && nn !== R.night ? " nurover" : "");
+  }
+  function totals(){
+    if (!NURSEIC) return;
+    ["M","E","N"].forEach(function(s){ (foot[s] || []).forEach(function(td, i){
+      var c = staff.filter(function(r){ return r[2].replace(/[?]/g, "").split(" ")[i] === s; }).length;
+      td.textContent = c; td.className = "nurt" + (R[s] && c < R[s] ? " nurover" : "");
+    }); });
+  }
   function key(d){ return mk + "-" + (d < 10 ? "0" : "") + d; }
   for (var d = 1; d <= n; d++){ var h = el("th", key(d) === today ? "todaycol" : null, String(d)); h.appendChild(el("span","mon", DOW[new Date(msOf(key(d))).getUTCDay()].slice(0,3))); gr.appendChild(h); }
+  gr.appendChild(el("th", null, "Offs")); gr.appendChild(el("th", null, "Nights"));
   gh.appendChild(gr); g.appendChild(gh);
   function paint(td, r, k){
     var raw = nurRaw(r, k), c = raw.replace("?", ""), kd = nurKind(c);
-    td.className = "cm-" + (kd === "O" ? "WO" : kd || "none") + (k === today ? " todaycol" : "") + (raw !== c ? " chk" : "");
+    td.className = "cm-" + (kd === "O" ? "WO" : kd || "none") + (k === today ? " todaycol" : "") + (raw !== c ? " chk" : "") + (xd[r[1] + k] ? " nurxd" : "");
     td.textContent = c || "·";
   }
   staff.slice().sort(function(a, b){ return a[0] === b[0] ? staff.indexOf(a) - staff.indexOf(b) : a[0] === "S" ? -1 : 1; }).forEach(function(r){
     if (r[0] !== last){
       last = r[0];
       var gt = el("tr","grp"), a = el("th", null, last === "S" ? "SNO" : "Nursing officers"), f = el("th");
-      a.setAttribute("scope","row"); f.colSpan = n; gt.appendChild(a); gt.appendChild(f); gb.appendChild(gt);
+      a.setAttribute("scope","row"); f.colSpan = n + 2; gt.appendChild(a); gt.appendChild(f); gb.appendChild(gt);
     }
-    var tr = el("tr"), nh = el("th", null, ed ? null : r[1]); nh.setAttribute("scope","row");
+    var tr = el("tr", !ed && r[1] === NUR_ME ? "nurmerow" : null), nh = el("th", null, ed ? null : r[1]), t1 = el("td"), t2 = el("td"); nh.setAttribute("scope","row");
     if (ed){
       var inp = document.createElement("input"); inp.type = "text"; inp.value = r[1]; inp.maxLength = 40; inp.setAttribute("aria-label","Name");
       inp.oninput = function(){ r[1] = inp.value; };
@@ -3140,11 +3458,18 @@ function nurGrid(mk, staff, tap, ed){
     tr.appendChild(nh);
     for (var j = 1; j <= n; j++) (function(k){
       var td = el("td"); paint(td, r, k);
-      td.onclick = function(){ tap(r, k); paint(td, r, k); };
+      td.onclick = function(){ tap(r, k); paint(td, r, k); if (ed){ tally(r, t1, t2); totals(); } };
       tr.appendChild(td);
     })(key(j));
+    tally(r, t1, t2); tr.appendChild(t1); tr.appendChild(t2);
     gb.appendChild(tr);
   });
+  if (NURSEIC) ["M","E","N"].forEach(function(s){
+    var tr = el("tr","nurfoot"), h = el("th", null, NUR_FULL[s].charAt(0).toUpperCase() + NUR_FULL[s].slice(1) + " on duty"); h.setAttribute("scope","row"); tr.appendChild(h); foot[s] = [];
+    for (var j = 0; j < n; j++){ var td = el("td"); foot[s].push(td); tr.appendChild(td); }
+    tr.appendChild(el("td")); tr.appendChild(el("td")); gb.appendChild(tr);
+  });
+  totals();
   g.appendChild(gb);
   return g;
 }
@@ -3154,13 +3479,14 @@ function nurStart(mk){
   if (!have.length){                       /* a new month starts with the latest month's names, and no duties */
     var ms = Object.keys((NURSR && NURSR.months) || {}).sort(); src = ms.length ? NURSR.months[ms[ms.length - 1]] : [];
   }
-  NUR_ED = {mk:mk, pen:"M", staff:src.map(function(r){ return [r[0], r[1], have.length ? r[2] : nurBlank(mk)]; })};
+  if (!have.length) src = src.filter(function(r){ return !(NURSR.gone || {})[r[1]]; });
+  NUR_ED = {mk:mk, pen:"M", rev:(NURSR.rev || {})[mk] || "", staff:src.map(function(r){ return [r[0], r[1], have.length ? r[2] : nurBlank(mk)]; })};
   nurEdit(document.getElementById("nurRBox"));
 }
 function nurEdit(box){
   var ed = NUR_ED; box.innerHTML = "";
   box.appendChild(el("h2", null, "Edit nursing roster - " + ecroMonthName(ed.mk)));
-  box.appendChild(el("p","note","1. Choose a duty. 2. Tap the days it goes on. 3. Press Save. A dashed box needs checking on the paper: tap it with the right duty to clear it."));
+  box.appendChild(el("p","note","1. Choose a duty. 2. Tap the days it goes on. 3. Press Save. A dashed box needs checking on the paper: tap it with the right duty to clear it. For a new month: put in the leave first, then \u201cMake a draft\u201d fills the blank days."));
   var pens = el("div","nurpens"), sc = el("div","scroller");
   function drawPens(){
     pens.innerHTML = "";
@@ -3189,13 +3515,18 @@ function nurEdit(box){
     if (!ed.staff.length) err = "Add at least one name.";
     if (err){ say(err, true); return; }
     save.disabled = true; say("Saving…");
-    STORE.saveNursr({month:ed.mk, staff:ed.staff}).then(function(res){
+    STORE.saveNursr({month:ed.mk, staff:ed.staff, rev:ed.rev}).then(function(res){
       NURSR = res.nursr; STORE.keepLocal(); NUR_ED = null; NUR_VIEW = "M"; NUR_FROM = ed.mk + "-01"; renderNursr();
     }, function(e){
       save.disabled = false; var m = String((e && e.message) || e);
-      say(m === "role" ? "Only the nursing in-charge can change this roster." : m === "unreachable" ? "No connection just now - nothing was saved. Please try again." : "Could not save (" + m + ").", true);
+      say(m === "role" ? "Only the nursing in-charge can change this roster." : m === "unreachable" ? "No connection just now - nothing was saved. Please try again." : m === "changed" ? "An exchange or a staff change was saved after you opened this. Press Cancel, then Edit again." : "Could not save (" + m + ").", true);
     });
   });
+  bar.appendChild(nurBtn("Make a draft", "ghost", "nurDraft", function(){
+    if (!ed.staff.some(function(r){ return r[2].split(" ").indexOf("-") >= 0; })){ say("No blank days to fill. Use Clear on the days you want drafted.", true); return; }
+    say("Making a draft\u2026");
+    setTimeout(function(){ var a = nurDraft(ed.mk, ed.staff, nurRules()); ed.staff.forEach(function(r, i){ r[2] = a[i]; }); drawGrid(); say("Draft made - not saved yet. Yellow = outside the rules. Correct it, then press Save."); }, 30);
+  }));
   bar.appendChild(nurBtn("+ SNO", "ghost", "nurAddS", function(){ ed.staff.push(["S","",nurBlank(ed.mk)]); drawGrid(); }));
   bar.appendChild(nurBtn("+ Nursing officer", "ghost", "nurAddN", function(){ ed.staff.push(["N","",nurBlank(ed.mk)]); drawGrid(); }));
   bar.appendChild(save);
@@ -3704,6 +4035,7 @@ var STORE = (function(){
         if (res.hasOwnProperty("ecro")) ECRO = res.ecro;     /* an older server does not send it: keep what we had */
         if (res.hasOwnProperty("cmor")) CMOR = res.cmor;
         NURSR = res.nursr || null;                           /* sent to nursing only; anyone else's phone drops any old copy */
+        if (!NURSR){ NUR_ME = ""; try { localStorage.removeItem("rml_nur_me"); } catch(e){} }
         ELSEWHERE = res.elsewhere || null;
         EMAILS = res.emails || null;
         FLAGS = res.flags || null;
@@ -3803,6 +4135,10 @@ var STORE = (function(){
     saveNursr: function(o){
       if (!ENDPOINT) return Promise.reject(new Error("role"));
       return this.saveMonth("nursrpart", wkey(), o);
+    },
+    nursx: function(o){
+      if (!ENDPOINT) return Promise.reject(new Error("role"));
+      return call({action:"nursx", key:wkey(), body:JSON.stringify(o)}).then(function(r){ NURSR = r.nursr; writeLocal(); return r; });
     },
     saveMonth: function(action, key, o){
       var body = JSON.stringify(o);
@@ -5700,6 +6036,10 @@ function chipFor(kind, it){
       : "Approved by the Head of the Department - only he can change it.";
     return ch;
   }
+  /* HOD Sir decides leave, he does not delete it (Dr Vivek, 22 Dec 2026): Approve or
+     Not approved. The server refuses a delete too. Changing a decision already
+     made asks for a second tap. */
+  if (kind === "leave" && HOD){ hodDecide(ch, it); return ch; }
   var b = el("button",null,"×");
   b.setAttribute("aria-label", kind==="leave"
     ? "Remove leave for Dr " + title(it.v.resident)
@@ -5724,6 +6064,32 @@ function chipFor(kind, it){
   };
   ch.appendChild(b);
   return ch;
+}
+function hodDecide(ch, it){
+  function add(label, status){
+    var b = el("button", null, label), armed = false;
+    b.className = "formbtn hoddec";
+    b.setAttribute("aria-label", label + ": leave of Dr " + title(it.v.resident) + " on " + fmt(msOf(it.v.date)));
+    b.onclick = function(ev){
+      ev.stopPropagation();
+      if (!isPending(it.v) && !armed){
+        armed = true; b.textContent = "Tap again: " + label;
+        setTimeout(function(){ armed = false; b.textContent = label; }, 5000);
+        return;
+      }
+      var was = JSON.parse(JSON.stringify(it.v));
+      b.disabled = true;
+      STORE.decide("leaves", [it.id], {status:status, decidedBy:"HOD", decidedAt:Date.now(), remark:it.v.remark || ""}).then(function(){
+        renderAll(); setStatus(status === "approved" ? "Approved." : "Marked not approved.");
+      }, function(){
+        DATA.leaves[it.id] = was; STORE.keepLocal();
+        renderAll(); setStatus("Could not save. Please try again.", true);
+      });
+    };
+    ch.appendChild(b);
+  }
+  if (isPending(it.v) || isDeclined(it.v)) add("Approve", "approved");
+  if (!isDeclined(it.v)) add("Not approved", "declined");
 }
 /* Naming who covers a duty left empty by one day of leave. The cover does
    their own duty and this one as well, which is what the roster then shows. */
@@ -10766,7 +11132,7 @@ function setRole(r){
   CMOIC = (ROLE === "cmoic" && CADRE === "jr");
   /* on the PG roster the JR in-charge is simply faculty: look only */
   NURSE = (ROLE === "nursing" || ROLE === "nursingic");
-  NURSEIC = (ROLE === "nursingic");     /* SNO Sincy Biju: also edits the nursing roster */
+  NURSEIC = (ROLE === "nursingic");     /* the nursing in-charge: also edits the nursing roster */
   OFFICE = (ROLE === "office");         /* looks like the faculty, plus the people lists and the records */
   FAC  = (ROLE === "faculty") || OFFICE || (ROLE === "maam" && CADRE === "pg") || (ROLE === "cmoic" && CADRE === "pg") || NURSE;   /* both in-charges: look only on the PG roster */
   document.body.className = document.body.className.replace(/\bnurse\b/g, "").trim() + (NURSE ? " nurse" : "");
