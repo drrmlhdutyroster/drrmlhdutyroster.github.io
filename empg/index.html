@@ -3038,7 +3038,7 @@ function cmorSetup(host){
     });
     if (errs.length){ say(errs.slice(0,3).join(" · ") + (errs.length > 3 ? " · and " + (errs.length - 3) + " more" : ""), true); return; }
     save.disabled = true; say("Saving…");
-    STORE.saveCmor({month:mk, phone:phone, days:days}).then(function(res){
+    STORE.saveCmor({month:mk, phone:phone, days:days}, say).then(function(res){
       if (res && res.cmor) CMOR = res.cmor;
       else {
         CMOR = CMOR || {phone:"", days:{}, saved:{}};
@@ -3054,7 +3054,7 @@ function cmorSetup(host){
     }, function(e){
       save.disabled = false;
       var m = String((e && e.message) || e);
-      say(m === "hod" ? "Only HOD Sir or the EMO in-charge can change the EMO roster." : m === "unreachable" ? "No connection just now - nothing was saved. Please try again." : "Could not save (" + m + ").", true);
+      say(m === "hod" ? "Only HOD Sir or the EMO in-charge can change the EMO roster." : m === "unreachable" ? LOST_MSG : m === "busy" ? NUR_ERR.busy : "Could not save (" + m + ").", true);
     });
   };
 }
@@ -3088,8 +3088,9 @@ function nurMonthStep(mk, n){ return new Date(Date.UTC(+mk.slice(0,4), +mk.slice
 function nurBtn(t, cls, id, fn){ var b = el("button", cls + " noprint", t); b.type = "button"; if (id) b.id = id; b.onclick = fn; return b; }
 /* ---- "I am", exchanges, leave record, Setup and the monthly draft (22 Dec 2026) ---- */
 var NUR_ME = ""; try { NUR_ME = localStorage.getItem("rml_nur_me") || ""; } catch(e){}
+var LOST_MSG = "The internet is weak just now: I tried 3 times and could not check if this was saved. Keep this page open and press the button again - it will not be entered twice.";
 var NUR_MSG = "", NUR_ASK = {}, NUR_LV = {};
-var NUR_ERR = {role:"Only the nursing in-charge can do this.", unreachable:"No connection just now - nothing was saved. Please try again.", past:"That day is over.", noduty:"One of them is on leave, or has no duty entered, on that day.",
+var NUR_ERR = {role:"Only the nursing in-charge can do this.", unreachable:LOST_MSG, past:"That day is over.", noduty:"One of them is on leave, or has no duty entered, on that day.",
   sameduty:"Both have the same duty that day, so there is nothing to exchange.", same:"Choose two different people.", name:"Choose a name.", already:"There is already a request waiting for that day.", decided:"This one is already decided.",
   changed:"The roster was changed meanwhile. Please open it again.", twice:"That name is already on the roster.", order:"The last day is before the first day.", kind:"Choose the kind of leave.", long:"That is too long for one request.", nothing:"Those days are already off or leave.", mail:"That email address is not right.", full:"Too many requests this month. Please tell the in-charge.", busy:"Somebody else is saving. Please try again.", missing:"Not found. Please refresh."};
 function nurErr(e){ var m = String((e && e.message) || e); return NUR_ERR[m] || "Could not save (" + m + ")."; }
@@ -3155,9 +3156,13 @@ function nurSuggest(a, k){
   return nurStaff(k.slice(0,7)).filter(function(r){ var x = nurCode(r, k); return r[1] !== a && r[0] === me[0] && !(NURSR.gone || {})[r[1]] && /^[MENO]$/.test(x) && x !== c; })
     .map(function(r){ return {n:r[1], c:nurCode(r, k), bad:nurIssues(a, r[1], [k])}; }).sort(function(p, q){ return p.bad.length - q.bad.length; });
 }
+var NUR_BUSY = false;             /* one save at a time: a second press while it is trying does nothing */
 function nurDo(o, okMsg, st){
-  st.textContent = "Saving\u2026"; st.className = "status";
-  return STORE.nursx(o).then(function(){ NUR_MSG = okMsg; NUR_ASK = {}; NUR_LV = {}; renderNursr(); }, function(e){ st.textContent = nurErr(e); st.className = "status bad"; });
+  if (NUR_BUSY) return Promise.resolve();
+  NUR_BUSY = true; st.textContent = "Saving\u2026"; st.className = "status";
+  return STORE.nursx(o, function(t){ st.textContent = t; }).then(function(){ NUR_BUSY = false; NUR_MSG = okMsg; NUR_ASK = {}; NUR_LV = {}; renderNursr(); },
+    function(e){ NUR_BUSY = false; st.textContent = nurErr(e); st.className = "status bad";
+      if (!document.body.contains(st)){ NUR_MSG = "Not confirmed: " + nurErr(e); renderNursr(); } });   /* another tab was opened meanwhile */
 }
 function nurOpenX(){ return (NURSR.x || []).filter(function(x){ return x.status === "wait" || (x.status === "ask" && !(x.suggest || []).length); }).length; }
 function nurXView(box){
@@ -3307,7 +3312,7 @@ function nurLeaveCard(x){
   return c;
 }
 /* ---- adjusting the roster for somebody (23 Dec 2026) ----
-   "Sapna wants the 24th off": try every sensible change, keep the ones that break least.
+   "I want the 24th off": try every sensible change, keep the ones that break least.
    A way is a list of changes [[name, day, before, after], ...]. Works on a saved month and
    on one still being edited (staff = its rows). */
 function nurChgLines(chg){
@@ -3816,11 +3821,17 @@ function nurEdit(box){
     if (!ed.staff.length) err = "Add at least one name.";
     if (err){ say(err, true); return; }
     save.disabled = true; say("Saving…");
-    STORE.saveNursr({month:ed.mk, staff:ed.staff, rev:ed.rev}).then(function(res){
-      NURSR = res.nursr; STORE.keepLocal(); NUR_ED = null; NUR_VIEW = "M"; NUR_FROM = ed.mk + "-01"; renderNursr();
+    var sentAs = JSON.stringify(ed.staff);
+    STORE.saveNursr({month:ed.mk, staff:ed.staff, rev:ed.rev}, say).then(function(res){
+      NURSR = res.nursr; STORE.keepLocal();
+      if (NUR_ED === ed && JSON.stringify(ed.staff) !== sentAs){      /* changed while it was saving: keep that on the screen */
+        ed.rev = (NURSR.rev || {})[ed.mk] || ""; save.disabled = false; say("Saved, but not what you changed just now. Press Save again.", true); return;
+      }
+      if (NUR_ED !== ed){ renderNursr(); return; }                                      /* she pressed Cancel meanwhile */
+      NUR_ED = null; NUR_VIEW = "M"; NUR_FROM = ed.mk + "-01"; renderNursr();
     }, function(e){
       save.disabled = false; var m = String((e && e.message) || e);
-      say(m === "role" ? "Only the nursing in-charge can change this roster." : m === "unreachable" ? "No connection just now - nothing was saved. Please try again." : m === "changed" ? "An exchange, leave or staff change was saved after you opened this. Press Cancel, then Edit again." : "Could not save (" + m + ").", true);
+      say(m === "role" ? "Only the nursing in-charge can change this roster." : m === "unreachable" ? LOST_MSG : m === "busy" ? NUR_ERR.busy : m === "changed" ? "An exchange, leave or staff change was saved after you opened this. Press Cancel, then Edit again." : "Could not save (" + m + ").", true);
     });
   });
   bar.appendChild(nurBtn("Make a draft", "ghost", "nurDraft", function(){
@@ -4001,7 +4012,7 @@ function ecroSetup(host){
     });
     if (errs.length){ say(errs.slice(0,3).join(" · ") + (errs.length > 3 ? " · and " + (errs.length - 3) + " more" : ""), true); return; }
     save.disabled = true; say("Saving…");
-    STORE.saveEcro({month:mk, phone:phone, days:days}).then(function(res){
+    STORE.saveEcro({month:mk, phone:phone, days:days}, say).then(function(res){
       if (res && res.ecro) ECRO = res.ecro;
       else {                                  /* no server (a copy on a computer): keep it here */
         ECRO = ECRO || {phone:"", days:{}, saved:{}};
@@ -4017,7 +4028,7 @@ function ecroSetup(host){
     }, function(e){
       save.disabled = false;
       var m = String((e && e.message) || e);
-      say(m === "hod" ? "Only the HOD or the JR in-charge can change the ECRO roster." : m === "unreachable" ? "No connection just now - nothing was saved. Please try again." : "Could not save (" + m + ").", true);
+      say(m === "hod" ? "Only the HOD or the JR in-charge can change the ECRO roster." : m === "unreachable" ? LOST_MSG : m === "busy" ? NUR_ERR.busy : "Could not save (" + m + ").", true);
     });
   };
 }
@@ -4244,6 +4255,30 @@ var STORE = (function(){
     });
   }
 
+  /* A save on a weak connection: up to three tries, each with the same number, so the
+     server knows a repeat and never enters it twice. A real answer, yes or no, ends it. */
+  function callSure(params, say){
+    var n = 1;
+    function go(){
+      return call(params).then(null, function(e){
+        var m = String((e && e.message) || e);
+        if (m !== "unreachable" && m !== "busy") LOST = null;
+        if ((m !== "unreachable" && m !== "busy") || n >= 3) throw e;
+        n++;
+        if (say) say("The connection is weak - trying again (" + n + " of 3)\u2026");
+        return new Promise(function(r){ setTimeout(r, n === 2 ? 1500 : 4000); }).then(go);
+      });
+    }
+    return go();
+  }
+  /* the save that got no answer: pressed again within half an hour, it keeps its number */
+  var LOST = null;
+  function saveNo(action, body){
+    if (!LOST || LOST.a !== action || LOST.b !== body || Date.now() - LOST.t > 1800000)
+      LOST = {a:action, b:body, t:Date.now(), id:"e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)};
+    return LOST.id;
+  }
+
   /* The Head of the Department's passphrase authorises everything the everyday
      one does, so a device holding only his can still record entries. */
   function wkey(){ return PASSKEY || HODKEY || FACKEY; }
@@ -4427,31 +4462,32 @@ var STORE = (function(){
         }, function(){ return arrived(); });
     },
     /* the ECRO roster: one month, always in small parts; the last one saves it */
-    saveEcro: function(o){
+    saveEcro: function(o, say){
       if (!ENDPOINT) return Promise.resolve({});
-      return this.saveMonth("ecropart", HODKEY, o);
+      return this.saveMonth("ecropart", HODKEY, o, say);
     },
-    saveCmor: function(o){
+    saveCmor: function(o, say){
       if (!ENDPOINT) return Promise.resolve({});
-      return this.saveMonth("cmorpart", HOD ? HODKEY : PASSKEY, o);
+      return this.saveMonth("cmorpart", HOD ? HODKEY : PASSKEY, o, say);
     },
-    saveNursr: function(o){
+    saveNursr: function(o, say){
       if (!ENDPOINT) return Promise.reject(new Error("role"));
-      return this.saveMonth("nursrpart", wkey(), o);
+      return this.saveMonth("nursrpart", wkey(), o, say);
     },
-    nursx: function(o){
+    nursx: function(o, say){
       if (!ENDPOINT) return Promise.reject(new Error("role"));
-      return call({action:"nursx", key:wkey(), body:JSON.stringify(o)}).then(function(r){ NURSR = r.nursr; writeLocal(); return r; });
+      var body = JSON.stringify(o), rid = saveNo("nursx", body);
+      return callSure({action:"nursx", key:wkey(), rid:rid, body:body}, say).then(function(r){ LOST = null; NURSR = r.nursr; writeLocal(); return r; });
     },
-    saveMonth: function(action, key, o){
+    saveMonth: function(action, key, o, say){
       var body = JSON.stringify(o);
-      var size = 1500, n = Math.max(1, Math.ceil(body.length / size)), up = "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      var size = 1500, n = Math.max(1, Math.ceil(body.length / size)), up = saveNo(action, body);
       var p = Promise.resolve(), last = null;
       for (var i = 0; i < n; i++) (function(i){
-        p = p.then(function(){ return call({action:action, key:key, up:up, i:i, n:n, part:body.slice(i * size, (i + 1) * size)}); })
+        p = p.then(function(){ return callSure({action:action, key:key, up:up, i:i, n:n, part:body.slice(i * size, (i + 1) * size)}, say); })
              .then(function(r){ last = r; });
       })(i);
-      return p.then(function(){ if (!last || !last.done) throw new Error("part"); writeLocal(); return last; });
+      return p.then(function(){ if (!last || !last.done) throw new Error("part"); LOST = null; writeLocal(); return last; });
     },
     save: function(){                        /* config only */
       writeLocal();
