@@ -1109,6 +1109,13 @@ body.locked .addmenu{display:none}
 .nurgrid td.nurover,.nurlv td.nurover{background:var(--warn-bg);color:var(--warn-ink);font-weight:700}
 .nurgrid td.nurxd{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
 @media (max-width:700px){.nurmine{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.nurcard summary,#nurDone summary{cursor:pointer;font-weight:600;font-size:15px;padding:6px 0}
+#nurNeeds .nurcard{border-left:4px solid var(--accent)}
+.nurcov{border-left:3px solid var(--rule);padding-left:12px;margin-bottom:8px}
+.nurcov .nurp small,.nurway small,.nurwho .nurp small{display:block;font-weight:400}
+.nurway em{display:block;font-style:normal;font-weight:400;font-size:15px}
+.nursub{font-weight:600;font-size:15px;margin:10px 0 2px}
+#nurRBox details button,.nurcard>button,#nurLv .inline{margin-top:10px}
 .nurpens{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;background:var(--ground)}
 .nurpens button{min-height:40px;padding:6px 12px}
 @media (max-width:480px){
@@ -3081,10 +3088,10 @@ function nurMonthStep(mk, n){ return new Date(Date.UTC(+mk.slice(0,4), +mk.slice
 function nurBtn(t, cls, id, fn){ var b = el("button", cls + " noprint", t); b.type = "button"; if (id) b.id = id; b.onclick = fn; return b; }
 /* ---- "I am", exchanges, leave record, Setup and the monthly draft (22 Dec 2026) ---- */
 var NUR_ME = ""; try { NUR_ME = localStorage.getItem("rml_nur_me") || ""; } catch(e){}
-var NUR_MSG = "", NUR_ASK = {};
+var NUR_MSG = "", NUR_ASK = {}, NUR_LV = {};
 var NUR_ERR = {role:"Only the nursing in-charge can do this.", unreachable:"No connection just now - nothing was saved. Please try again.", past:"That day is over.", noduty:"One of them is on leave, or has no duty entered, on that day.",
   sameduty:"Both have the same duty that day, so there is nothing to exchange.", same:"Choose two different people.", name:"Choose a name.", already:"There is already a request waiting for that day.", decided:"This one is already decided.",
-  changed:"The roster was changed meanwhile. Please open it again.", twice:"That name is already on the roster.", busy:"Somebody else is saving. Please try again.", missing:"Not found. Please refresh."};
+  changed:"The roster was changed meanwhile. Please open it again.", twice:"That name is already on the roster.", order:"The last day is before the first day.", kind:"Choose the kind of leave.", long:"That is too long for one request.", nothing:"Those days are already off or leave.", mail:"That email address is not right.", full:"Too many requests this month. Please tell the in-charge.", busy:"Somebody else is saving. Please try again.", missing:"Not found. Please refresh."};
 function nurErr(e){ var m = String((e && e.message) || e); return NUR_ERR[m] || "Could not save (" + m + ")."; }
 function nurRow(n, k){ return nurStaff(k.slice(0,7)).filter(function(r){ return r[1] === n; })[0] || null; }
 function nurOf(n, k){ var r = nurRow(n, k); return r ? nurCode(r, k) : ""; }
@@ -3109,7 +3116,7 @@ function nurIam(box){
   if (NUR_ME && names.indexOf(NUR_ME) < 0) NUR_ME = "";
   var c = el("div","nurcard"); c.id = "nurIam";
   c.appendChild(nurField("I am", nurSel("nurMe", [["","Choose your name"]].concat(names.map(function(n){ return [n, n]; })), NUR_ME, function(v){
-    NUR_ME = v; NUR_ASK = {}; try { if (v) localStorage.setItem("rml_nur_me", v); else localStorage.removeItem("rml_nur_me"); } catch(e){}
+    NUR_ME = v; NUR_ASK = {}; NUR_LV = {}; try { if (v) localStorage.setItem("rml_nur_me", v); else localStorage.removeItem("rml_nur_me"); } catch(e){}
     renderNursr();
   })));
   if (NUR_ME){
@@ -3150,7 +3157,7 @@ function nurSuggest(a, k){
 }
 function nurDo(o, okMsg, st){
   st.textContent = "Saving\u2026"; st.className = "status";
-  return STORE.nursx(o).then(function(){ NUR_MSG = okMsg; NUR_ASK = {}; renderNursr(); }, function(e){ st.textContent = nurErr(e); st.className = "status bad"; });
+  return STORE.nursx(o).then(function(){ NUR_MSG = okMsg; NUR_ASK = {}; NUR_LV = {}; renderNursr(); }, function(e){ st.textContent = nurErr(e); st.className = "status bad"; });
 }
 function nurOpenX(){ return (NURSR.x || []).filter(function(x){ return x.status === "wait" || (x.status === "ask" && !(x.suggest || []).length); }).length; }
 function nurXView(box){
@@ -3176,6 +3183,15 @@ function nurXView(box){
       }
     }
     f.appendChild(g);
+    if (d1 && !b && !NURSEIC){
+      var wl = el("div","nurwho"); wl.id = "nurWho"; wl.appendChild(el("p","nursub","You can exchange with"));
+      if (!cand.length) wl.appendChild(el("p","note","Nobody has a different duty that day."));
+      cand.forEach(function(x, i){
+        var d = el("div","nurp"), t = el("span", null, x.n + " - " + nurWord(x.c)); t.appendChild(el("small", x.bad.length ? "nurwarn" : "nurgood", x.bad.length ? x.bad.join("; ") : "fits the rules")); d.appendChild(t);
+        d.appendChild(nurBtn("Choose", "ghost", null, function(){ NUR_ASK.b = x.n; NUR_ASK.d2 = ""; renderNursr(); })); wl.appendChild(d);
+      });
+      wl.appendChild(el("p","note","Talk to your colleague first, then choose the name. Or send without a name and the in-charge will suggest.")); f.appendChild(wl);
+    }
     if (d1 && b){
       var days = d2 ? [d1, d2] : [d1];
       days.forEach(function(k){ f.appendChild(el("p","nureff", nurDay(k) + ": " + a + " " + nurWord(nurOf(b, k)) + ", " + b + " " + nurWord(nurOf(a, k)))); });
@@ -3240,10 +3256,268 @@ function nurXcard(x){
   bar.appendChild(st); c.appendChild(bar);
   return c;
 }
+/* ---- leave requests, cover and the in-charge's desk (23 Dec 2026) ---- */
+var NUR_KINDS = [["CL","Casual leave (CL)"],["EL","Earned leave (EL)"],["RH","Restricted holiday (RH)"],["ML","ML"],["CCL","Child care leave (CCL)"]], NUR_OFF = ["O","A day off (not leave)"];
+function nurSpan(a, b){ var r = []; for (var t = msOf(a), z = msOf(b); t <= z && r.length < 200; t += DAY) r.push(iso(t)); return r; }
+function nurRange(x){ return x.d2 && x.d2 !== x.d1 ? nurDay(x.d1) + " \u2013 " + nurDay(x.d2) + " (" + nurSpan(x.d1, x.d2).length + " days)" : nurDay(x.d1); }
+function nurWaitL(){ return (NURSR.l || []).filter(function(x){ return x.status === "wait"; }); }
+function nurTaken(n, t, y){
+  var c = 0; Object.keys(NURSR.months || {}).forEach(function(m){ if (m.slice(0,4) === y) NURSR.months[m].forEach(function(r){ if (r[1] === n) c += nurCount(r, t); }); }); return c;
+}
+/* what the leave does to each working day */
+function nurLeaveLines(c, x){
+  var R = nurRules(), ds = nurSpan(x.d1, x.d2), work = ds.filter(function(k){ return /^[MEN]$/.test(nurOf(x.n, k)); }), none = ds.filter(function(k){ return !nurRow(x.n, k); }).length;
+  work.slice(0, 7).forEach(function(k){
+    var s = nurOf(x.n, k), left = nurOn(k, s).length - 1, bad = R[s] && left < R[s];
+    c.appendChild(el("p", bad ? "nurwarn" : "nureff", nurDay(k) + ": " + nurWord(s) + " duty. " + left + " left on " + nurWord(s) + (R[s] ? " (normal " + R[s] + ")" : "") + (bad ? " - one short" : "")));
+  });
+  if (work.length > 7) c.appendChild(el("p","note","and " + (work.length - 7) + " more working days"));
+  if (none) c.appendChild(el("p","note", (none === ds.length ? "That month is not made yet. " : none + " days are in a month not made yet. ") + "Approved leave goes in by itself when the month is made."));
+  else if (!work.length) c.appendChild(el("p","note","No duty is entered on these days."));
+}
+function nurLeaveCard(x){
+  var c = el("div","nurcard nurx nurlvc " + x.status), st = el("span","status"), bar = el("div","inline"), mv = x.kind === "move", off = x.kind === "off", last = (x.log || [])[x.log.length - 1] || {};
+  function act(t, cls, op, msg, twice){
+    var armed = !twice, b = nurBtn(t, cls, null, function(){
+      if (!armed){ armed = true; b.textContent = "Tap again: " + t; setTimeout(function(){ armed = false; b.textContent = t; }, 5000); return; }
+      b.disabled = true; nurDo({op:op, id:x.id, month:x.d1.slice(0,7)}, msg, st).then(function(){ b.disabled = false; });
+    });
+    bar.appendChild(b);
+  }
+  c.appendChild(el("b", null, mv ? "Roster changed" : x.n + (off ? " - wants this day off" : " - " + (x.t === "L" ? "leave" : NUR_KINDS.filter(function(z){ return z[0] === x.t; })[0][1]))));
+  if (!mv) c.appendChild(el("p","nureff", nurRange(x)));
+  if (x.chg) nurChgLines(x.chg).forEach(function(t){ c.appendChild(el("p","nureff", t)); });
+  if (x.status === "wait" && NURSEIC){
+    nurLeaveLines(c, x);
+    if (!off){ var y = x.d1.slice(0,4), k = nurTaken(x.n, x.t, y), lim = {CL:8, RH:2, EL:30}[x.t];
+    c.appendChild(el("p","note", x.t + " on the roster in " + y + ": " + k + (k === 1 ? " day" : " days") + (lim ? " (" + lim + " a year)" : "") + ". Only months entered in this app are counted.")); }
+  }
+  c.appendChild(el("p","note", {wait:"Waiting for the in-charge", approved:mv ? "Done" : "Approved", declined:"Not approved", withdrawn:"Taken back", undone:"Undone"}[x.status] + (last.at ? " \u00b7 " + last.by + ": " + last.did + ", " + fmt(Date.parse(last.at)) : "")));
+  if (x.status === "wait" && NURSEIC && off && /^[MEN]$/.test(nurOf(x.n, x.d1))){
+    c.appendChild(el("p","nursub","Ways to give this off, best first"));
+    nurWayList(c, nurWays(nurStaff(x.d1.slice(0,7)), x.d1.slice(0,7), x.n, x.d1, "O", todayKey()), "Approve this way", function(w){
+      nurDo({op:"adjust", id:x.id, month:x.d1.slice(0,7), chg:w.chg}, "Approved. The roster is changed.", st);
+    });
+    act("Not approved", "ghost", "lno", "Marked not approved. The roster is as it was.");
+  }
+  else if (x.status === "wait" && NURSEIC){ act("Approve", "primary", "lok", "Approved. The roster is changed."); act("Not approved", "ghost", "lno", "Marked not approved. The roster is as it was."); }
+  if (x.status === "wait" && !NURSEIC && x.n === NUR_ME) act("Take back", "ghost", "lback", "Taken back.", true);
+  if (x.status === "approved" && NURSEIC) act("Undo", "ghost", "lundo", "Undone. The roster is back as it was.", true);
+  bar.appendChild(st); c.appendChild(bar);
+  return c;
+}
+/* ---- adjusting the roster for somebody (23 Dec 2026) ----
+   "Sapna wants the 24th off": try every sensible change, keep the ones that break least.
+   A way is a list of changes [[name, day, before, after], ...]. Works on a saved month and
+   on one still being edited (staff = its rows). */
+function nurChgLines(chg){
+  var by = {}, o = []; chg.forEach(function(z){ if (!by[z[1]]){ by[z[1]] = []; o.push(z[1]); } by[z[1]].push(z[0] + " " + nurWord(z[2].replace("?","")) + " \u2192 " + nurWord(z[3])); });
+  return o.map(function(k){ return nurDay(k) + ": " + by[k].join(", "); });
+}
+function nurWished(n, k){ return (NURSR.l || []).some(function(x){ return x.kind === "off" && x.n === n && x.d1 === k && x.status === "approved"; }); }
+function nurWays(staff, mk, n, k, want, from){
+  var R = nurRules(), N = nurDays(mk), G = {}, row = {}, idx = +k.slice(8) - 1, out = [], base = {}, day0 = msOf(mk + "-01");
+  staff.forEach(function(r){ G[r[1]] = r[2].replace(/[?]/g, "").split(" "); row[r[1]] = r; });
+  if (!G[n]) return [];
+  function key(i){ return iso(day0 + i * DAY); }
+  var cur = G[n][idx]; if (cur === want || !/^[MENO-]$/.test(cur)) return [];
+  var edge = {}; function at(m, a, i){ if (i >= 0 && i < N) return a[i]; var q = m + i; if (!(q in edge)) edge[q] = nurOf(m, key(i)); return edge[q]; }
+  function probs(m, a){
+    var o = [], i, run = 0, long = 0, part = a.indexOf("-") >= 0, c;
+    for (i = -1; i < N; i++) if (at(m, a, i) === "N" && /^[ME]$/.test(at(m, a, i + 1))) o.push([10, m + " has no off after the night of " + nurDay(key(i))]);
+    for (i = 0; i < N; i++){ if (/^[MEN]$/.test(a[i])){ run++; if (run > long) long = run; } else run = 0; }
+    if (long > 6) o.push([5 + long - 6, m + " works " + long + " days in a row"]);
+    if (!part){
+      c = a.filter(function(x){ return x === "O"; }).length; if (c !== R.off) o.push([4 * Math.abs(c - R.off), m + " will have " + c + " offs (normal " + R.off + ")"]);
+      c = a.filter(function(x){ return x === "N"; }).length; if (!nurFree(row[m]) && c !== R.night) o.push([4 * Math.abs(c - R.night), m + " will have " + c + " nights (normal " + R.night + ")"]);
+    }
+    return o;
+  }
+  function sum(o){ return o.reduce(function(s, z){ return s + z[0]; }, 0); }
+  function add(chg, d2){
+    var A = {}, bad = [], sc = 0, ds = {}, who;
+    for (var i = 0; i < chg.length; i++){
+      var z = chg[i], j = +z[1].slice(8) - 1; if (!A[z[0]]) A[z[0]] = G[z[0]].slice(); A[z[0]][j] = z[3]; ds[j] = 1;
+      if (z[2] === "O" && nurWished(z[0], z[1])){ sc += 30; bad.push(z[0] + " had asked for " + nurDay(z[1]) + " off"); }
+    }
+    for (who in A){
+      if (!base[who]) base[who] = probs(who, G[who]);
+      var old = base[who].map(function(z){ return z[1]; }), p = probs(who, A[who]); sc += sum(p) - sum(base[who]) + 1;
+      p.forEach(function(z){ if (old.indexOf(z[1]) < 0) bad.push(z[1]); });
+    }
+    Object.keys(ds).forEach(function(j){ ["E","N"].forEach(function(s){
+      var b = 0, a = 0; staff.forEach(function(r){ if (G[r[1]][j] === s) b++; if ((A[r[1]] || G[r[1]])[j] === s) a++; });
+      if (a < b && a < R[s]){ sc += 9; bad.push(nurDay(key(+j)) + ": " + a + " on " + nurWord(s) + " (normal " + R[s] + ")"); }
+    }); });
+    out.push({chg:chg, bad:bad, sc:sc + (bad.length ? 12 : 0) + (d2 == null ? 0 : Math.abs(d2 - idx) * 0.03), who:chg.map(function(z){ return z[0]; }).filter(function(m){ return m !== n; })[0] || ""});
+  }
+  add([[n, k, cur, want]]);
+  var mates = staff.map(function(r){ return r[1]; }).filter(function(b){
+    return b && b !== n && row[b][0] === row[n][0] && !(NURSR.gone || {})[b] && !nurWaitL().some(function(x){ return x.n === b && x.d1 <= k && x.d2 >= k; });
+  }), first = 0; while (from && first < N && key(first) < from) first++;
+  if (cur !== "-"){
+    if (want === "O"){
+      for (var d = first; d < N; d++) if (d !== idx && G[n][d] === "O"){
+        var kd = key(d); add([[n, k, cur, "O"], [n, kd, "O", cur]], d);
+        mates.forEach(function(b){
+          var c = G[b][idx], y = G[b][d];
+          if (c === "O" && /^[MEN]$/.test(y)) add([[n, k, cur, "O"], [b, k, "O", cur], [n, kd, "O", y], [b, kd, y, "O"]], d);
+          if (c === "M" && cur !== "M") add([[n, k, cur, "O"], [b, k, "M", cur], [n, kd, "O", "M"]], d);
+        });
+      }
+      mates.forEach(function(b){ var c = G[b][idx]; if (/^[MO]$/.test(c) && c !== cur) add([[n, k, cur, "O"], [b, k, c, cur]]); });
+    } else mates.forEach(function(b){
+      if (G[b][idx] !== want) return;
+      add([[n, k, cur, want], [b, k, want, cur]]);
+      if (cur === "O") for (var d = first; d < N; d++) if (d !== idx && /^[MEN]$/.test(G[n][d]) && G[b][d] === "O") add([[n, k, cur, want], [b, k, want, cur], [n, key(d), G[n][d], "O"], [b, key(d), "O", G[n][d]]], d);
+    });
+  }
+  var used = {}; out.sort(function(p, q){ return p.sc - q.sc; });
+  return out.filter(function(w){ used[w.who] = (used[w.who] || 0) + 1; return used[w.who] <= (w.who ? 1 : 2); }).slice(0, 5);
+}
+function nurWayList(box, ways, label, go){
+  if (!ways.length){ box.appendChild(el("p","note","Nothing to change on that day.")); return; }
+  ways.forEach(function(w){
+    var d = el("div","nurp nurway"), t = el("span"); nurChgLines(w.chg).forEach(function(l){ t.appendChild(el("em", null, l)); });
+    t.appendChild(el("small", w.bad.length ? "nurwarn" : "nurgood", w.bad.length ? w.bad.join("; ") : "fits the rules")); d.appendChild(t);
+    var b = nurBtn(label, "primary", null, function(){ go(w); }); d.appendChild(b); box.appendChild(d);
+  });
+}
+/* the box where she says who wants what; v = {n, k, w}; draws itself again on each choice */
+function nurAdjust(box, staff, mk, v, saved, go){
+  box.innerHTML = ""; box.className = "nurcard"; box.id = "nurAdj";
+  box.appendChild(el("h3", null, "Change a duty for somebody"));
+  box.appendChild(el("p","note", saved ? "Tap a box in the roster, or choose here. The app shows the best ways and what each one breaks." : "Somebody wants a day off or another shift? Choose here. The app shows the best ways. Nothing is saved until you press Save."));
+  var g = el("div","nurform"), ds = [], i; for (i = 1; i <= nurDays(mk); i++){ var k = mk + "-" + (i < 10 ? "0" : "") + i; ds.push([k, nurDay(k)]); }
+  function re(){ nurAdjust(box, staff, mk, v, saved, go); }
+  g.appendChild(nurField("Who", nurSel("nurAn", [["","Choose"]].concat(staff.filter(function(r){ return r[1]; }).map(function(r){ return [r[1], r[1]]; })), v.n || "", function(z){ v.n = z; re(); })));
+  g.appendChild(nurField("Day", nurSel("nurAk", [["","Choose"]].concat(ds), v.k || "", function(z){ v.k = z; re(); })));
+  g.appendChild(nurField("Wants", nurSel("nurAw", [["O","Off"],["M","Morning"],["E","Evening"],["N","Night"]], v.w || "O", function(z){ v.w = z; re(); })));
+  box.appendChild(g);
+  if (!v.n || !v.k) return;
+  var r = staff.filter(function(x){ return x[1] === v.n; })[0], c = r ? nurCode(r, v.k) : "", w = v.w || "O", st = el("span","status");
+  box.appendChild(el("p","nureff", v.n + ", " + nurDay(v.k) + ": " + (c ? nurWord(c) : "blank") + " now."));
+  if (c && !/^[MENO]$/.test(c)) box.appendChild(el("p","note", saved ? "On leave that day. To change leave, use Undo in Decisions made, or Edit." : "On leave that day. Tap the box in the grid to change it."));
+  else if (c === w) box.appendChild(el("p","note","Already " + nurWord(w) + " that day."));
+  else nurWayList(box, nurWays(staff, mk, v.n, v.k, w, mk === todayKey().slice(0,7) ? todayKey() : ""), saved ? "Do this" : "Put it in", function(x){ go(x, st); });
+  box.appendChild(st);
+}
+function nurLeaveForm(box){
+  var today = todayKey(), v = NUR_LV, f = el("div","nurcard"), n = NURSEIC ? v.n || "" : NUR_ME; f.id = "nurLv";
+  f.appendChild(el("h3", null, NURSEIC ? "Enter leave or a day off" : "Ask for leave or a day off"));
+  if (!NURSEIC && !n){ f.appendChild(el("p","note","First choose your name in \u201cI am\u201d above.")); box.appendChild(f); return; }
+  var g = el("div","nurform");
+  if (NURSEIC) g.appendChild(nurField("Who", nurSel("nurLn", [["","Choose"]].concat(nurPeople().map(function(r){ return [r[1], r[1]]; })), n, function(z){ v.n = z; renderNursr(); })));
+  var off = v.t === "O"; if (off) v.d2 = v.d1;
+  g.appendChild(nurField("What", nurSel("nurLt", [["","Choose"], NUR_OFF].concat(NUR_KINDS), v.t || "", function(z){ v.t = z; renderNursr(); })));
+  (off ? [["d1","Day"]] : [["d1","First day"],["d2","Last day"]]).forEach(function(z){
+    var i = document.createElement("input"); i.type = "date"; i.id = "nurL" + z[0]; i.value = v[z[0]] || ""; if (!NURSEIC) i.min = today;
+    i.onchange = function(){ v[z[0]] = i.value; if (z[0] === "d1" && (!v.d2 || v.d2 < i.value)) v.d2 = i.value; renderNursr(); };
+    g.appendChild(nurField(z[1], i));
+  });
+  f.appendChild(g);
+  var ok = n && v.d1 && v.d2 && v.d2 >= v.d1 && nurSpan(v.d1, v.d2).length <= 190;
+  if (v.d1 && v.d2 && v.d2 < v.d1) f.appendChild(el("p","nurwarn", NUR_ERR.order));
+  if (ok) nurLeaveLines(f, {n:n, d1:v.d1, d2:v.d2});
+  f.appendChild(el("p","note", NURSEIC ? "Days already off stay off." : off ? "The in-charge decides. For several days, send one request for each day." : "Days already off stay off. Only the in-charge sees the kind of leave."));
+  var st = el("span","status"), bar = el("div","inline"), b = nurBtn(NURSEIC ? "Save" : "Send to the in-charge", "primary", "nurLsend", function(){
+    b.disabled = true;
+    nurDo({op:"lask", n:n, d1:v.d1, d2:v.d2, t:v.t}, NURSEIC ? "Saved. The roster is changed." : "Sent. Your duty stays as it is until the in-charge approves.", st).then(function(){ b.disabled = false; });
+  });
+  b.disabled = !ok || !v.t; bar.appendChild(b); bar.appendChild(st); f.appendChild(bar); box.appendChild(f);
+}
+function nurMyLeave(box){
+  if (NUR_MSG){ box.appendChild(el("p","status", NUR_MSG)); NUR_MSG = ""; }
+  nurLeaveForm(box);
+  var l = (NURSR.l || []).filter(function(x){ return NUR_ME && x.n === NUR_ME; }).sort(function(p, q){ return p.d1 < q.d1 ? 1 : -1; }), w = el("div"); w.id = "nurMyL";
+  if (l.length) w.appendChild(el("h3", null, "My requests"));
+  l.slice(0, 30).forEach(function(x){ w.appendChild(nurLeaveCard(x)); }); box.appendChild(w);
+}
+/* shifts with fewer people than the rules say, in the next 30 days */
+function nurShort(){
+  var out = [], R = nurRules(), t = msOf(todayKey());
+  for (var i = 0; i < 31; i++){ var k = iso(t + i * DAY); if (nurGiven(k)) ["E","N"].forEach(function(s){ var c = nurOn(k, s).length; if (c < R[s]) out.push([k, s, c]); }); }
+  return out;
+}
+/* who can be moved to that shift from another one (or from off), best first; a shift is never emptied below its rule */
+function nurMovers(k, s){
+  var R = nurRules(), a = iso(msOf(k) - DAY), z = iso(msOf(k) + DAY);
+  return nurStaff(k.slice(0,7)).filter(function(r){
+    var c = nurCode(r, k);
+    return r[0] !== "S" && !(NURSR.gone || {})[r[1]] && /^[MENO]$/.test(c) && c !== s && !(R[c] && c !== "O" && nurOn(k, c).length <= R[c]) && !nurWished(r[1], k) && !nurWaitL().some(function(x){ return x.n === r[1] && x.d1 <= k && x.d2 >= k; });
+  }).map(function(r){
+    var n = r[1], c = nurCode(r, k), bad = [], rest = 0, nn = nurCount(r, "N") + (s === "N") - (c === "N");
+    if (nurOf(n, a) === "N" && s !== "N") bad.push("works the day after a night");
+    if (nurOf(n, a) === "N" && s === "N" && nurOf(n, iso(msOf(k) - 2 * DAY)) === "N") bad.push("third night in a row");
+    if (s === "N" && /^[ME]$/.test(nurOf(n, z))) bad.push("no off after this night");
+    rest = bad.length;
+    if (nn !== nurCount(r, "N") && !nurFree(r) && nn !== R.night) bad.push("will have " + nn + " nights (normal " + R.night + ")");
+    if (c === "O" && nurCount(r, "O") - 1 !== R.off) bad.push("will have " + (nurCount(r, "O") - 1) + " offs (normal " + R.off + ")");
+    return {n:n, c:c, bad:bad, rest:rest};
+  }).sort(function(p, q){ return p.rest - q.rest || p.bad.length - q.bad.length || (p.c === "O" ? 1 : 0) - (q.c === "O" ? 1 : 0); });
+}
+var NUR_COV = "";
+function nurDesk(box){
+  var today = todayKey(), mk = today.slice(0,7), R = nurRules(), xs = (NURSR.x || []), wl = nurWaitL().sort(function(p, q){ return p.d1 < q.d1 ? -1 : 1; }), wx = xs.filter(function(x){ return x.status === "wait" || (x.status === "ask" && !(x.suggest || []).length); });
+  if (NUR_MSG){ box.appendChild(el("p","status", NUR_MSG)); NUR_MSG = ""; }
+  var a = el("div"); a.id = "nurNeeds"; a.appendChild(el("h3", null, "Needs you" + (wl.length + wx.length ? " (" + (wl.length + wx.length) + ")" : "")));
+  if (!wl.length && !wx.length) a.appendChild(el("p","note","Nothing is waiting."));
+  wl.forEach(function(x){ a.appendChild(nurLeaveCard(x)); }); wx.forEach(function(x){ a.appendChild(nurXcard(x)); }); box.appendChild(a);
+  nurTodayBox(box, today);
+  /* short shifts: move somebody */
+  var sh = nurShort(), b = el("div","nurcard"); b.id = "nurShort"; b.appendChild(el("h3", null, "Short shifts, next 30 days"));
+  if (!sh.length) b.appendChild(el("p","note","None. Every evening has " + R.E + " and every night has " + R.N + " in the days entered."));
+  sh.slice(0, 12).forEach(function(z){
+    var id = z[0] + z[1], d = el("div","nurp"), st = el("span","status"); d.appendChild(el("span", null, nurDay(z[0]) + ": " + z[2] + " on " + nurWord(z[1]) + " (normal " + R[z[1]] + ")"));
+    d.appendChild(nurBtn(NUR_COV === id ? "Close" : "Move someone here", "ghost", null, function(){ NUR_COV = NUR_COV === id ? "" : id; renderNursr(); })); b.appendChild(d);
+    if (NUR_COV !== id) return;
+    var cv = el("div","nurcov"), list = nurMovers(z[0], z[1]);
+    cv.appendChild(el("p","note", list.length ? "Best first. The roster changes as soon as you tap." : "Nobody can be moved that day without leaving another shift short."));
+    list.slice(0, 6).forEach(function(q){
+      var r = el("div","nurp"), l = el("span", null, q.n + " - now " + nurWord(q.c)); l.appendChild(el("small", q.bad.length ? "nurwarn" : "nurgood", q.bad.length ? q.bad.join("; ") : "fits the rules")); r.appendChild(l);
+      r.appendChild(nurBtn("Move to " + nurWord(z[1]), "primary", null, function(){ nurDo({op:"adjust", chg:[[q.n, z[0], q.c, z[1]]]}, q.n + " is now on " + nurWord(z[1]) + ", " + nurDay(z[0]) + ".", st); })); cv.appendChild(r);
+    });
+    cv.appendChild(st); b.appendChild(cv);
+  });
+  if (sh.length > 12) b.appendChild(el("p","note","and " + (sh.length - 12) + " more"));
+  box.appendChild(b);
+  /* the month against the rules */
+  var odd = [], chk = 0;
+  nurStaff(mk).forEach(function(r){
+    var lv = 0; ["EL","CL","ML","CCL","RH"].forEach(function(c){ lv += nurCount(r, c); }); chk += (r[2].match(/[?]/g) || []).length;
+    if (lv >= 7 || r[2].split(" ").indexOf("-") >= 0) return;
+    var o = nurCount(r, "O"), n = nurCount(r, "N"), t = []; if (o !== R.off) t.push(o + " offs (normal " + R.off + ")"); if (!nurFree(r) && n !== R.night) t.push(n + " nights (normal " + R.night + ")");
+    if (t.length) odd.push(r[1] + ": " + t.join(", "));
+  });
+  if (odd.length || chk){
+    var m = document.createElement("details"); m.className = "nurcard"; m.id = "nurOdd"; m.appendChild(el("summary", null, ecroMonthName(mk) + ": " + [odd.length ? odd.length + " outside the rules" : "", chk ? chk + " boxes to check on the paper" : ""].filter(Boolean).join(", ")));
+    odd.forEach(function(t){ m.appendChild(el("p","nureff", t)); });
+    if (odd.length) m.appendChild(el("p","note","People with 7 or more days of leave are not listed."));
+    m.appendChild(nurBtn("Open the month", "ghost", null, function(){ NUR_VIEW = "M"; NUR_FROM = mk + "-01"; renderNursr(); })); box.appendChild(m);
+  }
+  /* next month */
+  var nx = nurMonthStep(mk, 1);
+  if (!nurStaff(nx).length){
+    var c = el("div","nurcard"), first = nx + "-01", end = nx + "-" + nurDays(nx), inN = function(x){ return x.kind !== "move" && x.d1 <= end && x.d2 >= first; };
+    var ap = (NURSR.l || []).filter(function(x){ return x.status === "approved" && inN(x); }).length, wt = wl.filter(inN).length; c.id = "nurNextM";
+    c.appendChild(el("h3", null, ecroMonthName(nx) + " is not made yet"));
+    c.appendChild(el("p","note","The app fills the month from your rules" + (ap ? " and puts in " + ap + " approved leave or off" : "") + ". You correct it, then save. Nobody sees it before you save."));
+    if (wt) c.appendChild(el("p","nurwarn", wt + (wt === 1 ? " request" : " requests") + " for that month still waiting: decide first."));
+    c.appendChild(nurBtn("Make " + ecroMonthName(nx), "primary", "nurMake", function(){ nurStart(nx); document.getElementById("nurDraft").click(); })); box.appendChild(c);
+  }
+  var old = (NURSR.l || []).filter(function(x){ return x.status !== "wait"; }).map(function(x){ return [x, nurLeaveCard]; }).concat(xs.filter(function(x){ return x.status !== "wait" && x.status !== "ask"; }).map(function(x){ return [x, nurXcard]; }));
+  function when(x){ return ((x[0].log || [])[x[0].log.length - 1] || {}).at || ""; }
+  if (old.length){
+    var h = document.createElement("details"); h.id = "nurDone"; h.appendChild(el("summary", null, "Decisions made (" + old.length + ")"));
+    old.sort(function(p, q){ return when(p) < when(q) ? 1 : -1; }).slice(0, 40).forEach(function(z){ h.appendChild(z[1](z[0])); }); box.appendChild(h);
+  }
+}
 /* the in-charge's leave record: counted from the roster by itself */
 function nurLeaveView(box){
   var y = NUR_FROM.slice(0,4), ms = Object.keys(NURSR.months || {}).filter(function(m){ return m.slice(0,4) === y; }).sort(), ppl = {}, order = [];
   ms.forEach(function(m){ NURSR.months[m].forEach(function(r){ if (!ppl[r[1]]){ ppl[r[1]] = {}; order.push(r[1]); } r[2].replace(/[?]/g, "").split(" ").forEach(function(c){ ppl[r[1]][c] = (ppl[r[1]][c] || 0) + 1; }); }); });
+  if (NUR_MSG){ box.appendChild(el("p","status", NUR_MSG)); NUR_MSG = ""; }
+  nurLeaveForm(box);
   box.appendChild(el("p","note","Leave taken in " + y + ", counted from the roster (" + (ms.map(ecroMonthName).join(", ") || "nothing entered yet") + "). Leave of months not entered here is not counted. EL and ML carry forward."));
   var t = el("table","nurlv"), hr = el("tr"), th = el("thead"), tb = el("tbody"), sc = el("div","scroller");
   [["Name",""],["CL","8 a year"],["RH","2 a year"],["EL","30 a year"],["ML","20 half-days a year"],["CCL","female staff"]].forEach(function(z){ var h = el("th", null, z[0]); if (z[1]) h.appendChild(el("small", null, z[1])); hr.appendChild(h); });
@@ -3278,6 +3552,10 @@ function nurSetupView(box){
   var u = el("div","nurcard"), ug = el("div","nurform"), us = el("span","status"), F = {}; u.appendChild(el("h3", null, "Monthly rules"));
   [["off","Offs each (night offs included)"],["night","Nights each"],["E","On evening each day"],["N","On night each day"]].forEach(function(z){ var i = document.createElement("input"); i.type = "number"; i.min = 0; i.max = 31; i.id = "nurR" + z[0]; i.value = R[z[0]]; F[z[0]] = i; ug.appendChild(nurField(z[1], i)); });
   u.appendChild(ug); u.appendChild(nurBtn("Save rules", "ghost", "nurRules", function(){ nurDo({op:"rules", rules:{off:+F.off.value, night:+F.night.value, E:+F.E.value, N:+F.N.value}}, "Rules saved.", us); })); u.appendChild(us); box.appendChild(u);
+  var e = el("div","nurcard"), ei = document.createElement("input"), es = el("span","status"); ei.type = "email"; ei.id = "nurMail"; ei.maxLength = 80; ei.value = NURSR.mail || "";
+  e.appendChild(el("h3", null, "Email me when a request is waiting")); var eg = el("div","nurform"); eg.appendChild(nurField("Your email (leave empty for no emails)", ei)); e.appendChild(eg);
+  e.appendChild(el("p","note","The email carries no names. At most one in 10 minutes."));
+  e.appendChild(nurBtn("Save email", "ghost", "nurMailSave", function(){ nurDo({op:"mail", to:ei.value}, ei.value.trim() ? "Saved. You will get an email when a request comes." : "Saved. No emails will be sent.", es); })); e.appendChild(es); box.appendChild(e);
 }
 /* A draft for a month: fills only the blank days, so leave and wishes typed in first
    are kept. Nights in pairs with an off after; then the offs, spread out; then evenings;
@@ -3342,16 +3620,8 @@ function nurDraft(mk, staff, R){
   }
   return best.map(function(a, i){ var o = staff[i][2].split(" "); return a.map(function(c, d){ return o[d] === "-" ? c : o[d]; }).join(" "); });
 }
-function renderNursr(){
-  var sec = document.getElementById("nurRSec"), box = document.getElementById("nurRBox");
-  if (!sec || !box) return;
-  var on = nursrOn();
-  sec.hidden = !on;
-  if (!on){ box.innerHTML = ""; NUR_ED = null; return; }
-  if (NUR_ED && NURSEIC){ if (!document.getElementById("nurSave")) nurEdit(box); return; }   /* a refresh never touches an edit in progress */
-  box.innerHTML = "";
-  var today = todayKey(); if (!NUR_FROM) NUR_FROM = today;
-  nurIam(box);
+var NUR_DESK = false;
+function nurTodayBox(box, today){
   box.appendChild(el("h2", null, "On duty today - " + nurDay(today)));
   if (!nurGiven(today)) box.appendChild(el("p","note","Today's nursing duties are not entered yet."));
   else {
@@ -3366,14 +3636,28 @@ function renderNursr(){
     });
     box.appendChild(c);
   }
-  var month = NUR_VIEW === "M", mk = NUR_FROM.slice(0,7), top = el("div","bar ecbar");
-  var ox = nurOpenX();
-  [["7","7 days"],["M","Month"],["X","Exchanges" + (NURSEIC && ox ? " (" + ox + ")" : "")]].concat(NURSEIC ? [["L","Leave record"],["S","Setup"]] : []).forEach(function(v){
+}
+function renderNursr(){
+  var sec = document.getElementById("nurRSec"), box = document.getElementById("nurRBox");
+  if (!sec || !box) return;
+  var on = nursrOn();
+  sec.hidden = !on;
+  if (!on){ box.innerHTML = ""; NUR_ED = null; return; }
+  if (NUR_ED && NURSEIC){ if (!document.getElementById("nurSave")) nurEdit(box); return; }   /* a refresh never touches an edit in progress */
+  box.innerHTML = "";
+  var today = todayKey(); if (!NUR_FROM) NUR_FROM = today;
+  if (NURSEIC && !NUR_DESK){            /* the in-charge starts on her desk, once per visit */
+    NUR_DESK = true; NUR_VIEW = "D"; var been = "1"; try { been = sessionStorage.getItem("rml_nur_desk"); sessionStorage.setItem("rml_nur_desk", "1"); } catch(e){}
+    if (!been && !location.hash) setTimeout(function(){ location.hash = "#nursing"; }, 0);
+  }
+  var month = NUR_VIEW === "M", mk = NUR_FROM.slice(0,7), top = el("div","bar ecbar"), ox = nurOpenX(), nd = ox + nurWaitL().length;
+  (NURSEIC ? [["D","Desk" + (nd ? " (" + nd + ")" : "")]] : []).concat([["7","7 days"],["M","Month"],["X","Exchanges" + (NURSEIC && ox ? " (" + ox + ")" : "")]]).concat(NURSEIC ? [["L","Leave record"],["S","Setup"]] : [["R","Leave / day off"]]).forEach(function(v){
     top.appendChild(nurBtn(v[1], NUR_VIEW === v[0] ? "primary" : "ghost", "nurV" + v[0], function(){ NUR_VIEW = v[0]; NUR_PICK = ""; renderNursr(); }));
   });
   top.appendChild(el("span","grow"));
   if (NURSEIC) top.appendChild(nurBtn("Edit " + ecroMonthName(mk), "ghost", "nurEdit", function(){ nurStart(mk); }));
-  box.appendChild(top);
+  if (NURSEIC){ box.appendChild(top); if (NUR_VIEW === "D"){ nurDesk(box); return; } if (NUR_VIEW === "7" || month){ nurIam(box); nurTodayBox(box, today); } }
+  else { nurIam(box); nurTodayBox(box, today); box.appendChild(top); if (NUR_VIEW === "R"){ nurMyLeave(box); return; } }
   if (NUR_VIEW === "X"){ nurXView(box); return; }
   if (NURSEIC && NUR_VIEW === "L"){ nurLeaveView(box); return; }
   if (NURSEIC && NUR_VIEW === "S"){ nurSetupView(box); return; }
@@ -3409,8 +3693,13 @@ function renderNursr(){
   sc.appendChild(nurGrid(mk, nurStaff(mk), function(r, k){
     NUR_PICK = r[1] + " · " + nurDay(k) + ": " + (NUR_FULL[nurCode(r, k)] || "not entered yet") + (/[?]/.test(nurRaw(r, k)) ? " - to be checked on the paper" : "");
     document.getElementById("nurPick").textContent = NUR_PICK;
+    if (NURSEIC){ var c0 = nurCode(r, k); showAdj({n:r[1], k:k, w:c0 === "O" ? "M" : "O"}); adj.scrollIntoView({block:"nearest"}); }
   }));
+  var adj = el("div");
+  function showAdj(v){ nurAdjust(adj, nurStaff(mk), mk, v, true, function(w, st){ nurDo({op:"adjust", chg:w.chg}, "Done. The roster is changed. To take it back, use Undo in Decisions made on the Desk.", st); }); }
+  if (NURSEIC && NUR_MSG){ box.appendChild(el("p","status", NUR_MSG)); NUR_MSG = ""; }
   box.appendChild(sc);
+  if (NURSEIC){ showAdj({}); box.appendChild(adj); }
   var p = el("p","note cmorpick", NUR_PICK || "M morning · E evening · N night · O off · " + (NURSEIC ? "EL / CL / CCL / ML / RH leave" : "L on leave") + " · dot = not entered · dashed box = to be checked on the paper. Tap a day to read it in full.");
   p.id = "nurPick"; box.appendChild(p);
 }
@@ -3420,6 +3709,7 @@ function nurGrid(mk, staff, tap, ed){
   gr.appendChild(el("th","plain","Name"));
   var R = nurRules(), foot = {}, xd = {};
   if (!ed) (NURSR.x || []).forEach(function(x){ if (x.status === "approved") (x.was || []).forEach(function(z){ xd[x.a + z[0]] = xd[x.b + z[0]] = 1; }); });
+  if (!ed) (NURSR.l || []).forEach(function(x){ if (x.status === "approved") (x.chg || []).forEach(function(z){ xd[z[0] + z[1]] = 1; }); });
   function tally(r, a, b){
     var o = nurCount(r, "O"), nn = nurCount(r, "N"), full = r[2].split(" ").indexOf("-") < 0;
     a.textContent = o; b.textContent = nn;
@@ -3481,12 +3771,18 @@ function nurStart(mk){
   }
   if (!have.length) src = src.filter(function(r){ return !(NURSR.gone || {})[r[1]]; });
   NUR_ED = {mk:mk, pen:"M", rev:(NURSR.rev || {})[mk] || "", staff:src.map(function(r){ return [r[0], r[1], have.length ? r[2] : nurBlank(mk)]; })};
+  /* leave approved before the month was made goes in by itself */
+  (NURSR.l || []).forEach(function(x){
+    if (x.status === "approved" && x.kind !== "move") (x.later || []).forEach(function(k){ if (k.slice(0,7) === mk) NUR_ED.staff.forEach(function(r){
+      var a = r[2].split(" "), i = +k.slice(8) - 1; if (r[1] === x.n && a[i] === "-"){ a[i] = x.t; r[2] = a.join(" "); }
+    }); });
+  });
   nurEdit(document.getElementById("nurRBox"));
 }
 function nurEdit(box){
   var ed = NUR_ED; box.innerHTML = "";
   box.appendChild(el("h2", null, "Edit nursing roster - " + ecroMonthName(ed.mk)));
-  box.appendChild(el("p","note","1. Choose a duty. 2. Tap the days it goes on. 3. Press Save. A dashed box needs checking on the paper: tap it with the right duty to clear it. For a new month: put in the leave first, then \u201cMake a draft\u201d fills the blank days."));
+  box.appendChild(el("p","note","1. Choose a duty. 2. Tap the days it goes on. 3. Press Save. A dashed box needs checking on the paper: tap it with the right duty to clear it. For a new month: put in the leave and the offs people want first, then \u201cMake a draft\u201d fills the blank days."));
   var pens = el("div","nurpens"), sc = el("div","scroller");
   function drawPens(){
     pens.innerHTML = "";
@@ -3497,10 +3793,15 @@ function nurEdit(box){
   }
   function drawGrid(){
     sc.innerHTML = "";
-    sc.appendChild(nurGrid(ed.mk, ed.staff, function(r, k){ var a = r[2].split(" "); a[+k.slice(8) - 1] = ed.pen; r[2] = a.join(" "); },
+    sc.appendChild(nurGrid(ed.mk, ed.staff, function(r, k){ var a = r[2].split(" "), i = +k.slice(8) - 1; a[i] = ed.pen; r[2] = a.join(" "); if (r.auto) delete r.auto[i]; showAdj(); },
       function(r){ ed.staff.splice(ed.staff.indexOf(r), 1); drawGrid(); }));
   }
-  drawPens(); drawGrid(); box.appendChild(pens); box.appendChild(sc);
+  var adj = el("div"), want = {};
+  function showAdj(){ nurAdjust(adj, ed.staff, ed.mk, want, false, function(w){
+    w.chg.forEach(function(z){ ed.staff.forEach(function(r){ if (r[1] !== z[0]) return; var a = r[2].split(" "), i = +z[1].slice(8) - 1; a[i] = z[3]; r[2] = a.join(" "); if (r.auto) delete r.auto[i]; }); });
+    drawGrid(); showAdj(); say("Put in - not saved yet: " + nurChgLines(w.chg).join("; "));
+  }); }
+  drawPens(); drawGrid(); showAdj(); box.appendChild(pens); box.appendChild(sc); box.appendChild(adj);
   var bar = el("div","inline"); bar.style.marginTop = "10px";
   var st = el("span","status"); st.id = "nurStat";
   function say(t, bad){ st.textContent = t; st.className = "status" + (bad ? " bad" : ""); }
@@ -3519,13 +3820,15 @@ function nurEdit(box){
       NURSR = res.nursr; STORE.keepLocal(); NUR_ED = null; NUR_VIEW = "M"; NUR_FROM = ed.mk + "-01"; renderNursr();
     }, function(e){
       save.disabled = false; var m = String((e && e.message) || e);
-      say(m === "role" ? "Only the nursing in-charge can change this roster." : m === "unreachable" ? "No connection just now - nothing was saved. Please try again." : m === "changed" ? "An exchange or a staff change was saved after you opened this. Press Cancel, then Edit again." : "Could not save (" + m + ").", true);
+      say(m === "role" ? "Only the nursing in-charge can change this roster." : m === "unreachable" ? "No connection just now - nothing was saved. Please try again." : m === "changed" ? "An exchange, leave or staff change was saved after you opened this. Press Cancel, then Edit again." : "Could not save (" + m + ").", true);
     });
   });
   bar.appendChild(nurBtn("Make a draft", "ghost", "nurDraft", function(){
+    /* made again: only the boxes the app itself filled are filled anew; hers stay */
+    ed.staff.forEach(function(r){ if (r.auto) r[2] = r[2].split(" ").map(function(c, i){ return r.auto[i] ? "-" : c; }).join(" "); });
     if (!ed.staff.some(function(r){ return r[2].split(" ").indexOf("-") >= 0; })){ say("No blank days to fill. Use Clear on the days you want drafted.", true); return; }
     say("Making a draft\u2026");
-    setTimeout(function(){ var a = nurDraft(ed.mk, ed.staff, nurRules()); ed.staff.forEach(function(r, i){ r[2] = a[i]; }); drawGrid(); say("Draft made - not saved yet. Yellow = outside the rules. Correct it, then press Save."); }, 30);
+    setTimeout(function(){ var a = nurDraft(ed.mk, ed.staff, nurRules()); ed.staff.forEach(function(r, i){ r.auto = {}; r[2].split(" ").forEach(function(c, d){ if (c === "-") r.auto[d] = 1; }); r[2] = a[i]; }); drawGrid(); showAdj(); document.getElementById("nurDraft").textContent = "Make it again"; say("Draft made - not saved yet. Yellow = outside the rules. Correct it, then press Save. \u201cMake it again\u201d keeps what you changed."); }, 30);
   }));
   bar.appendChild(nurBtn("+ SNO", "ghost", "nurAddS", function(){ ed.staff.push(["S","",nurBlank(ed.mk)]); drawGrid(); }));
   bar.appendChild(nurBtn("+ Nursing officer", "ghost", "nurAddN", function(){ ed.staff.push(["N","",nurBlank(ed.mk)]); drawGrid(); }));
