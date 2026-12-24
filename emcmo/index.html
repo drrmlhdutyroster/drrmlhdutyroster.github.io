@@ -4318,7 +4318,16 @@ var STORE = (function(){
       else DATA[op.coll][op.id] = op.body;
     }
   }
+  /* one run at a time: two refreshes together must not send the same change twice */
+  var FLUSHING = null, NOT_TAKEN = 0;
   function flushQ(){
+    if (!FLUSHING) FLUSHING = flushQ1().then(function(n){ FLUSHING = null; return n; }, function(e){ FLUSHING = null; throw e; });
+    return FLUSHING;
+  }
+  function shiftQ(op){                     /* only the one that was sent, unless it was changed meanwhile */
+    writeQ(readQ().filter(function(x){ return JSON.stringify(x) !== JSON.stringify(op); }));
+  }
+  function flushQ1(){
     var q = readQ();
     if (!q.length) return Promise.resolve(0);
     var sent = 0;
@@ -4330,9 +4339,12 @@ var STORE = (function(){
         ? {action:"drop", key:wkey(), coll:op.coll, id:op.id}
         : {action:"put",  key:wkey(), coll:op.coll, id:op.id, body:JSON.stringify(op.body)};
       return call(params).then(function(){
-        var q3 = readQ(); q3.shift(); writeQ(q3); sent++;
+        shiftQ(op); sent++;
         return step();
-      }, function(){
+      }, function(e){
+        /* refused for good (not a wrong passphrase, not a weak connection): it must not
+           hold up the changes waiting behind it. The person is told. */
+        if (isRefusal(e) && !isKeyError(e)){ shiftQ(op); NOT_TAKEN++; return step(); }
         return sent;                       /* stop; try again next time */
       });
     }
@@ -4385,7 +4397,8 @@ var STORE = (function(){
         self.online = true;
         applyQ();                           /* pending entries stay visible */
         writeLocal();                       /* a copy to read when offline */
-        return flushQ().then(function(){ writeLocal(); });
+        var nt0 = NOT_TAKEN;
+        return flushQ().then(function(){ writeLocal(); if (NOT_TAKEN > nt0) return self.load(); });   /* show the record, not the refused change */
       }).catch(function(e){
         self.online = false;                /* fall back to the local copy */
         /* Refused: this phone holds no passphrase for this roster (or it has
@@ -4623,11 +4636,12 @@ var STORE = (function(){
       }
       writeLocal();
       if (!ENDPOINT) return Promise.resolve({});
-      return call({action:"decide", key:HODKEY, coll:coll,
+      return callSure({action:"decide", key:HODKEY, coll:coll,
                    ids:JSON.stringify(ids), patch:JSON.stringify(patch)})
         .then(function(){ return {}; });
     },
     pending: function(){ return readQ().length; },
+    notTaken: function(){ return NOT_TAKEN; },
     /* the HOD only */
     passes: function(){
       if (!ENDPOINT) return Promise.reject(new Error("no endpoint"));
@@ -5525,6 +5539,8 @@ function setStatus(msg, bad){
   s.textContent = msg; s.className = "status" + (bad?" bad":"");
 }
 function idleStatus(){
+  var nt = STORE.notTaken ? STORE.notTaken() : 0;
+  if (nt){ setStatus((nt === 1 ? "One change" : nt + " changes") + " made on this phone earlier " + (nt === 1 ? "was" : "were") + " not accepted by the department record (already decided, or not allowed). What you see now is the record. Please check and enter it again if needed.", true); return; }
   var waiting = STORE.pending ? STORE.pending() : 0;
   /* nursing staff and CMOs need no status line - only a warning if offline */
   if (NURSE || CMO){
@@ -6386,11 +6402,12 @@ function chipFor(kind, it){
       ? "Undo move of Dr " + title(it.v.resident)
       : "Undo exchange between Dr " + title(it.v.a) + " and Dr " + title(it.v.b));
   b.onclick = function(){
+    b.disabled = true;                      /* a double tap is one tap */
     var coll = kind==="leave" ? "leaves" : kind==="newcover" ? "covers" : "swaps";
     if (kind === "leave" && needsOtp()){
       withConfirm(it.v.resident, "Taking back leave", function(x){
         return runSeq([function(){ return STORE.drop(coll, it.id, x); }]);
-      }, function(r){ renderAll(); if (r && r.failed) setStatus(otpWhy(r.why), true); else setStatus("Leave taken back."); });
+      }, function(r){ renderAll(); if (r && r.failed) setStatus(otpWhy(r.why), true); else setStatus("Leave taken back."); }, function(){ b.disabled = false; });
       return;
     }
     runSeq([function(){ return STORE.drop(coll, it.id); }])
