@@ -1123,6 +1123,14 @@ body.locked .addmenu{display:none}
   .nnames{flex-direction:column}
   .nurgrid th input{width:110px}
 }
+.fixbox{margin-top:10px;padding:10px 12px;border:1px solid var(--rule);border-radius:10px}
+.fixday{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0}
+.fixday .chk{min-width:120px}
+.fixday input[type=time]{width:auto;min-width:104px}
+@media(max-width:780px){.fixday .chk{flex:1 1 100%}.fixday input[type=time]{flex:1 1 0;min-width:0;width:0;padding-left:8px;padding-right:4px}.fixday input[type=time]::-webkit-calendar-picker-indicator{display:none}}
+.fixbox .chk{display:inline-flex;align-items:center;gap:6px;min-height:36px}
+.fixbox .chk input{width:20px;height:20px}
+.fxnote{font-size:.8em;opacity:.8;margin-left:3px;white-space:nowrap}
 </style>
 
 </head>
@@ -1757,6 +1765,71 @@ function rosterVisitorDuty(name, ms){
   for (var s in r) if ((r[s] || []).indexOf(name) >= 0 && slotExists(s)) return s;
   return "OFF";
 }
+/* ---------- a fixed duty (24 Dec 2026) ----------
+   A new joiner does the same duty every week instead of taking turns: his days, his
+   hours, one zone, off on government holidays. Kept by name, so nobody else's turn
+   moves: CFG.fixed = {NAME: [{from, to, slot, days:[Sun..Sat "HH:MM-HH:MM" or ""], gh}]} */
+function fixedPlan(n, ms){
+  var l = (CFG.fixed || {})[n], k, best = null;
+  if (!l) return null;
+  k = iso(ms);
+  l.forEach(function(p){ if (p.from <= k && (!p.to || k <= p.to) && (!best || p.from >= best.from)) best = p; });
+  return best;
+}
+/* a gazetted holiday: the roster's own list, or the hospital's list this page carries */
+function ghName(key){
+  var f = (CFG.holidays || {})[key] || (FESTIVALS || {})[key] || "";
+  return /^new year$/i.test(f) ? "" : f;
+}
+/* "Red, Mon-Fri 9-4, Sat 9-1, off Sunday and government holidays" */
+function hm(t){ return t.split("-").map(function(x){ var a = x.split(":"), h = +a[0] % 12 || 12; return h + (a[1] === "00" ? "" : ":" + a[1]); }).join("-"); }
+function planText(p){
+  var N = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], runs = [], off = [];
+  [1,2,3,4,5,6,0].forEach(function(d){ var t = p.days[d], r = runs[runs.length - 1];
+    if (!t){ off.push(N[d]); return; }
+    if (r && r.t === t && r.z === (d || 7) - 1) r.z = d || 7; else runs.push({t:t, a:d || 7, z:d || 7}); });
+  return slotMeta(p.slot).label + " - " + runs.map(function(r){ return N[r.a % 7] + (r.z > r.a ? "-" + N[r.z % 7] : "") + " " + hm(r.t); }).join(", ")
+    + (off.length || p.gh ? "; off " + off.concat(p.gh ? ["government holidays"] : []).join(", ") : "");
+}
+function planDuty(p, ms){
+  return p.days[new Date(ms).getUTCDay()] && !(p.gh && ghName(iso(ms))) && slotExists(p.slot) ? p.slot : "OFF";
+}
+/* the hours of a shift on that day: a fixed duty can be shorter on a Saturday */
+function slotTimeOn(k, ms, n){
+  var m = slotMeta(k), d = new Date(ms).getUTCDay(), t = "", p;
+  if (!m.fixed) return m.time || "";
+  p = n && fixedPlan(n, ms);
+  if (p && p.slot === k && p.days[d]) return p.days[d];
+  Object.keys(CFG.fixed || {}).forEach(function(x){ var q = fixedPlan(x, ms); if (!t && q && q.slot === k) t = q.days[d]; });
+  return t || m.time || "";
+}
+/* the shifts to show on a day: one made for a fixed duty only when somebody is on it */
+function slotsOn(eff, ms){
+  return CFG.slots.filter(function(x){ return !x.fixed || inSlot(eff, x.k).length; }).map(function(x){
+    if (!x.fixed) return x;
+    var o = JSON.parse(JSON.stringify(x)); o.time = slotTimeOn(x.k, ms); return o;
+  });
+}
+/* the same for a table of several days */
+function slotsOver(days){
+  var a = iso(days[0]), z = iso(days[days.length - 1]);
+  return CFG.slots.filter(function(x){
+    return !x.fixed || Object.keys(CFG.fixed || {}).some(function(n){
+      return CFG.fixed[n].some(function(p){ return p.slot === x.k && p.from <= z && (!p.to || p.to >= a); }); });
+  });
+}
+/* why somebody with a fixed duty is off: it is not a night off */
+function offWhy(n, ms){
+  var p = fixedPlan(n, ms);
+  if (!p) return "";
+  return p.gh && ghName(iso(ms)) ? "holiday" : DOW[new Date(ms).getUTCDay()];
+}
+/* what a group is called on a day: PG1 becomes PG2 when the next batch joins */
+function groupName(g, ms){
+  var l = "", k = iso(ms == null ? msOf(todayKey()) : ms), at = "";
+  (g.labels || []).forEach(function(x){ if (x.from <= k && x.from >= at){ l = x.label; at = x.from; } });
+  return l || g.label || g.id;
+}
 function baseDuty(name, ms){
   var rv = rosterVisitorDuty(name, ms);
   if (rv !== undefined) return rv;
@@ -1768,6 +1841,8 @@ function baseDuty(name, ms){
       for (var i=0;i<ts.length;i++) if ((ts[i].members||[]).indexOf(name)>=0){ idx=i; break; }
     } else idx=membersOn(g,ms).indexOf(name);
     if(idx<0) continue;
+    var fp = fixedPlan(name, ms); if (fp) return planDuty(fp, ms);
+    if (!g.blocks.length) return null;          /* a new batch that has no turns yet */
     return cycleDuty(g, idx, ms);
   }
   return null;
@@ -1814,7 +1889,7 @@ function groupOf(name, ms){
 function groupLabel(n, ms){
   var rv = hasTeams() && visitorOf(n); if (rv && rv.roster) return visLabel(rv);
   var t=teamOf(n,ms); if (t) return t.team.name;
-  var g=groupOf(n,ms); return g? g.label : "";
+  var g=groupOf(n,ms); return g? groupName(g, ms) : "";
 }
 
 function leavesOn(key){
@@ -4938,7 +5013,7 @@ function requestDetail(g){
   var v = g.v, bits = [];
   if (g.kind === "leave"){
     var g2 = groupOf(v.resident, msOf(g.from));
-    if (g2) bits.push(g2.label);
+    if (g2) bits.push(groupName(g2, msOf(g.from)));
     if (v.reason) bits.push("reason: " + v.reason);
     var ly = hasTeams() ? null : leaveYear(v.resident), t = ly ? leaveTaken(v.resident, ly) : null;
     if (hasTeams()){
@@ -5658,7 +5733,7 @@ function renderOtherToday(host, ms){
   withRoster(OTHER.config, OTHER.data, function(){
     if (ms < msOf(CFG.epoch)){ box.appendChild(el("div","status","Starts on " + fmt(msOf(CFG.epoch)) + ".")); return; }
     var eff = effective(ms);
-    CFG.slots.forEach(function(s){
+    slotsOn(eff, ms).forEach(function(s){
       if (s.k === "OFF") return;
       var row = el("div","trow " + s.zone), tl = el("div","tl");
       tl.appendChild(el("b", null, s.label)); tl.appendChild(document.createTextNode(s.time));
@@ -5747,8 +5822,8 @@ function renderToday(){
   }
   var eff = effective(ms);
   var isNow = iso(ms) === dutyKey(), prevDay = dutyKey() !== todayKey();
-  var anyLive = isNow && CFG.slots.some(function(s){ return s.k !== "OFF" && slotLive(s, prevDay); });
-  CFG.slots.forEach(function(s){
+  var anyLive = isNow && CFG.slots.some(function(s){ return s.k !== "OFF" && !s.fixed && slotLive(s, prevDay); });
+  slotsOn(eff, ms).forEach(function(s){
     if (s.k === "OFF") return;
     var row = el("div","trow " + s.zone);
     var tl = el("div","tl");
@@ -5809,7 +5884,7 @@ function renderToday(){
       c.appendChild(callBtn(n, true));
       tv.appendChild(c);
     });
-    if (!hasTeams()) tv.appendChild(jrSideBox(ms, s.k));
+    if (!hasTeams() && !s.fixed) tv.appendChild(jrSideBox(ms, s.k));
     row.appendChild(tv);
     /* JR: only the shift going on stays open; the others fold to one line */
     if (hasTeams() && anyLive && !live){
@@ -5863,7 +5938,7 @@ function todayMessage(){
   var hol = holidayOn(iso(ms));
   if (hol) L.push("Holiday: " + hol);
   L.push("");
-  CFG.slots.forEach(function(s){
+  slotsOn(eff, ms).forEach(function(s){
     if (s.k === "OFF") return;
     if (hasTeams()){
       L.push(s.label.toUpperCase() + " " + s.time + ": " + (slotText(eff, s.k, ms) || "-"));
@@ -5882,7 +5957,7 @@ function todayMessage(){
     if (offT){ L.push(""); L.push("OFF: " + offT); }
   } else {
     var off = inSlot(eff,"OFF");
-    if (off.length){ L.push(""); L.push("NIGHT OFF"); L.push(off.map(function(n){return "Dr "+title(n);}).join(", ")); }
+    if (off.length){ L.push(""); L.push("NIGHT OFF"); L.push(off.map(function(n){ var w = offWhy(n, ms); return "Dr "+title(n) + (w ? " (" + (w === "holiday" ? w : w + " off") + ")" : ""); }).join(", ")); }
   }
   var ab = inSlot(eff,"ABSENT");
   if (ab.length){ L.push(""); L.push("ABSENT: " + ab.map(function(n){return "Dr "+title(n);}).join(", ")); }
@@ -5988,6 +6063,8 @@ function nameChip(n, ms, eff, slotK, tinted){
     c.appendChild(el("span","covmark","cov"));
     c.title = "Dr " + title(n) + " is covering this as well as their own duty";
   }
+  var why0 = slotK === "OFF" ? offWhy(n, ms) : slotMeta(slotK).fixed && slotTimeOn(slotK, ms, n) !== slotMeta(slotK).time ? hm(slotTimeOn(slotK, ms, n)) : "";
+  if (why0) c.appendChild(el("small","fxnote"," " + (slotK === "OFF" && why0 !== "holiday" ? why0 + " off" : why0)));
   if (tinted){
     var z = slotMeta(slotK).zone;
     c.style.color = z==="red" ? "var(--red-ink)" : z==="green" ? "var(--green-ink)" : "var(--muted)";
@@ -6000,7 +6077,7 @@ function nameChip(n, ms, eff, slotK, tinted){
 function fillSlot(node, eff, slotK, ms, tinted){
   if (!hasTeams()){
     inSlot(eff, slotK).forEach(function(n){ node.appendChild(nameChip(n, ms, eff, slotK, tinted)); });
-    if (slotK !== "OFF") node.appendChild(jrSideBox(ms, slotK));
+    if (slotK !== "OFF" && !slotMeta(slotK).fixed) node.appendChild(jrSideBox(ms, slotK));
     return inSlot(eff, slotK).length;
   }
   var se = slotEntries(eff, slotK, ms);
@@ -6193,7 +6270,8 @@ function renderRoster(){
   t.innerHTML = "";
   var thead = el("thead"), hr = el("tr");
   hr.appendChild(el("th","plain","Date"));
-  CFG.slots.forEach(function(s){
+  var cols = slotsOver(days);
+  cols.forEach(function(s){
     var th = el("th", s.k==="OFF" ? "plain" : null);
     th.appendChild(el("span","hz",s.label));
     th.appendChild(el("span","ht",s.time));
@@ -6223,7 +6301,7 @@ function renderRoster(){
     var ac1 = academicLine(key, true); if (ac1) th.appendChild(ac1);
     tr.appendChild(th);
 
-    CFG.slots.forEach(function(s){
+    cols.forEach(function(s){
       var td = el("td","z-"+zoneClass(s.zone));
       var nWho = fillSlot(td, eff, s.k, ms, false);
       if (hasTeams() && s.k !== "OFF"){ var cl1 = cmoLine(key, s.k); if (cl1) td.insertBefore(cl1, td.firstChild); }
@@ -6249,7 +6327,7 @@ function renderRoster(){
     tb.appendChild(tr);
     if (editing && editing.date===key && !isCardView()){
       var er = el("tr","editor noprint"), td = el("td");
-      td.colSpan = CFG.slots.length + 3;
+      td.colSpan = cols.length + 3;
       td.appendChild(editorFor(key));
       er.appendChild(td); tb.appendChild(er);
     }
@@ -6546,7 +6624,7 @@ function moveEditor(key){
     to.innerHTML = "";
     to.appendChild(opt("","— choose the duty —"));
     var from = who.value ? eff.duty[who.value] : null;
-    CFG.slots.forEach(function(sl){
+    slotsOn(eff, ms).forEach(function(sl){
       if (sl.k === from) return;
       var on = inSlot(eff, sl.k);
       var how = hasTeams() ? (slotText(eff, sl.k, ms) || "nobody on it")
@@ -6869,7 +6947,7 @@ function renderAbsList(){
   var gseen = {};
   CFG.groups.forEach(function(g){
     if (isTeamGroup(g)) teamsOn(g, msOf(todayKey())).forEach(function(t){ if (!gseen[t.name]){ gseen[t.name] = 1; gS.appendChild(opt(t.name, t.name)); } });
-    else if (g.label && !gseen[g.label]){ gseen[g.label] = 1; gS.appendChild(opt(g.label, g.label)); }
+    else [groupName(g)].concat((g.labels || []).map(function(x){ return x.label; }), [g.label]).forEach(function(x){ if (x && !gseen[x]){ gseen[x] = 1; gS.appendChild(opt(x, x)); } });
   });
   gS.value = ABSF.group; gS.onchange = function(){ ABSF.group = gS.value; ABS_TICK = {}; drawRows(); };
   fl.appendChild(fld("Month", mo)); fl.appendChild(fld("Name", nm)); fl.appendChild(fld("Group", gS));
@@ -7304,7 +7382,7 @@ function renderCards(){
     card.appendChild(h);
     var ac2 = academicLine(key, false); if (ac2) card.appendChild(ac2);
 
-    CFG.slots.forEach(function(s){
+    slotsOn(eff, ms).forEach(function(s){
       var row = el("div","drow "+s.zone), lbl = el("div","lbl");
       lbl.appendChild(el("b",null,s.label));
       lbl.appendChild(document.createTextNode(s.time));
@@ -7518,7 +7596,8 @@ function renderMine(){
     dt.appendChild(el("span",null,DOW[d.getUTCDay()]));
     row.appendChild(dt);
     var du = el("div","mduty " + zoneOf(s));
-    du.appendChild(document.createTextNode(slotName(s)));
+    var ow = s === "OFF" ? offWhy(ME, ms) : "", fxs = !isAway(s) && slotMeta(s).fixed;
+    du.appendChild(document.createTextNode(ow ? "Off" + (ow === "holiday" ? " - " + ghName(key) : "") : fxs ? slotMeta(s).label + " " + slotTimeOn(s, ms, ME) : slotName(s)));
     mex.forEach(function(k){
       var line = el("small",null,"+ covering " + slotName(k));
       line.style.color = "var(--warn-ink)";
@@ -7615,7 +7694,7 @@ function renderInd(){
     var tr = el("tr"), th = el("th");
     th.setAttribute("scope","row");
     th.appendChild(document.createTextNode("Dr " + title(n)));
-    var g = groupLabel(n, days[0]);
+    var g = groupLabel(n, days[hasTeams() ? 0 : days.length - 1]);
     if (g) th.appendChild(el("span","yr",g));
     tr.appendChild(th);
     days.forEach(function(ms, di){
@@ -8726,7 +8805,7 @@ function renderPgSetup(host){
   var today = msOf(todayKey()), start = today < epochMs() ? epochMs() : today;
   var groups = CFG.groups.filter(function(g){ return !isTeamGroup(g); });
   var gIds = groups.map(function(g){ return g.id; });
-  var gLabel = {}; groups.forEach(function(g){ gLabel[g.id] = g.label || g.id; });
+  var gLabel = {}; groups.forEach(function(g){ gLabel[g.id] = groupName(g, start); });
   var leaving = CFG.leaving || {};
 
   /* ---- the PGs ---- */
@@ -8735,12 +8814,27 @@ function renderPgSetup(host){
     var j = recOf("joining", n), o = recOf("opening", n);
     rows.push({name:n, orig:n, group:g.id, join:(j && j.date) || "", phone:phoneOf(n),
                before:(o && o.days != null) ? String(o.days) : "", asOf:(o && o.asOf) || "",
-               leave:leaving[n] || "", gone:false, fresh:false});
+               leave:leaving[n] || "", gone:false, fresh:false, fix:fixOf(fixedPlan(n, start))});
   }); });
+  /* somebody added with a joining date still to come: listed too, or the next save would drop them */
+  groups.forEach(function(g){ (g.revisions || []).forEach(function(rv){ if (rv.from <= iso(start)) return; (rv.members || []).forEach(function(n){
+    if (rows.some(function(r){ return r.orig === n; })) return;
+    var j = recOf("joining", n), o = recOf("opening", n);
+    rows.push({name:n, orig:n, group:g.id, join:(j && j.date) || rv.from, phone:phoneOf(n), before:(o && o.days != null) ? String(o.days) : "", asOf:(o && o.asOf) || "",
+               leave:leaving[n] || "", gone:false, fresh:false, starts:rv.from, fix:fixOf(fixedPlan(n, msOf(rv.from)))});
+  }); }); });
+  /* the fixed duty of a person, as this page edits it (null: takes turns with the group) */
+  function fixOf(p){ return p ? {zone:slotMeta(p.slot).zone || "red", days:p.days.slice(), gh:!!p.gh, was:JSON.stringify([slotMeta(p.slot).zone, p.days, !!p.gh])} : null; }
+  function newFix(){ return {zone:"red", days:["","09:00-16:00","09:00-16:00","09:00-16:00","09:00-16:00","09:00-16:00","09:00-13:00"], gh:true, was:""}; }
+  /* a new batch: the others move up one year from the day the first of them joins */
+  function upOne(t){ var m = /^PG\s?(\d+)$/.exec(t); return !m ? t : +m[1] >= 3 ? "PG3 (passing out)" : "PG" + (+m[1] + 1); }
+  var canNew = !OFFICE && groups.some(function(g){ return groupName(g, start) === "PG1"; });
 
   host.appendChild(el("h3", "sethead", "PGs"));
   host.appendChild(el("p","note", "Name, joining date, number and group. \"Leave taken before\" is leave already used in "
     + "the current leave year before " + fmt(epochMs()) + ", when this roster began; it counts in the " + CFG.annualLeave + " days. "
+    + "To add somebody: + Add a PG, then the name, joining date and group. If the first PG of a new batch has joined, choose \"New batch\" as the group: "
+    + "that person is PG1 and the others move up a year by themselves. Under Duty choose \"Takes turns\" (like the group) or \"Fixed week\" (the same days and hours every week). "
     + "A PG who is passing out: put their last day under \"Leaving on\" - they come off the roster from the next day."));
   var plist = el("div","plist2"); host.appendChild(plist);
   function inputOf(type, val, ph, onch){
@@ -8762,7 +8856,8 @@ function renderPgSetup(host){
       c.appendChild(top);
       if (r.gone){ c.appendChild(el("div","status","Comes off the roster from the date at the foot of this page.")); plist.appendChild(c); return; }
       var gs = document.createElement("select"); gIds.forEach(function(id){ gs.appendChild(opt(id, gLabel[id])); });
-      gs.value = r.group; gs.onchange = function(){ r.group = gs.value; };
+      if (r.fresh && canNew) gs.appendChild(opt("NEW", "New batch"));
+      gs.value = r.group; gs.onchange = function(){ r.group = gs.value; if (r.group === "NEW" && !r.fix) r.fix = newFix(); drawPeople(); };
       var bi = inputOf("number", r.before, "0", function(v){ r.before = v; }); bi.min = "0"; bi.max = String(CFG.annualLeave); bi.inputMode = "numeric";
       var pi = inputOf("tel", r.phone, "10-digit mobile", function(v){ r.phone = v; });
       var grid = el("div","pgrid");
@@ -8771,9 +8866,40 @@ function renderPgSetup(host){
       grid.appendChild(f("Phone", pi));
       grid.appendChild(f("Leave taken before", bi));
       grid.appendChild(f("Leaving on (last day)", inputOf("date", r.leave, "", function(v){ r.leave = v; })));
+      if (!OFFICE){
+        var du = document.createElement("select"); du.className = "dutysel";
+        du.appendChild(opt("turn", "Takes turns")); du.appendChild(opt("fix", "Fixed week"));
+        du.value = r.fix ? "fix" : "turn"; du.onchange = function(){ r.fix = du.value === "fix" ? (r.fix || newFix()) : null; drawPeople(); };
+        grid.appendChild(f("Duty", du));
+      } else if (r.fix) grid.appendChild(f("Duty", el("div","status", planText(fixedPlan(r.orig, start)))));
       c.appendChild(grid);
+      if (r.group === "NEW") c.appendChild(el("p","note newbatch", "From the joining date: " + groups.map(function(g){ var t = groupName(g, start); return t + " becomes " + upOne(t); }).join(", ")
+        + ", and Dr " + (title(String(r.name).trim().replace(/^dr\.?\s+/i, "").toUpperCase()) || "-") + " is PG1. Nobody else's duties or leave change."));
+      if (r.fix && !OFFICE) c.appendChild(fixBox(r));
       plist.appendChild(c);
     });
+  }
+  /* the week of somebody with a fixed duty: tick the days, put the hours */
+  function fixBox(r){
+    var b = el("div","fixbox"), zs = document.createElement("select"); zs.className = "fixzone";
+    [["red","Red zone"],["green","Green zone"],["other","Other"]].forEach(function(z){ zs.appendChild(opt(z[0], z[1])); });
+    zs.value = r.fix.zone; if (!zs.value) zs.value = "other"; zs.onchange = function(){ r.fix.zone = zs.value; };
+    b.appendChild(f("Where", zs));
+    [[1,"Monday"],[2,"Tuesday"],[3,"Wednesday"],[4,"Thursday"],[5,"Friday"],[6,"Saturday"],[0,"Sunday"]].forEach(function(d){
+      var line = el("div","fixday"), lab = el("label","chk"), ck = document.createElement("input"), t = (r.fix.days[d[0]] || "").split("-");
+      ck.type = "checkbox"; ck.checked = !!r.fix.days[d[0]]; lab.appendChild(ck); lab.appendChild(document.createTextNode(" " + d[1])); line.appendChild(lab);
+      ck.onchange = function(){ r.fix.days[d[0]] = ck.checked ? (d[0] === 6 ? "09:00-13:00" : "09:00-16:00") : ""; drawPeople(); };
+      if (ck.checked){
+        var a = inputOf("time", t[0], "", put), z = inputOf("time", t[1], "", put);
+        function put(){ r.fix.days[d[0]] = a.value + "-" + z.value; }
+        a.setAttribute("aria-label", d[1] + " from"); z.setAttribute("aria-label", d[1] + " to");
+        line.appendChild(a); line.appendChild(document.createTextNode(" to ")); line.appendChild(z);
+      } else line.appendChild(el("span","status","off"));
+      b.appendChild(line);
+    });
+    var gl = el("label","chk"), gc = document.createElement("input"); gc.type = "checkbox"; gc.className = "fixgh"; gc.checked = r.fix.gh; gc.onchange = function(){ r.fix.gh = gc.checked; };
+    gl.appendChild(gc); gl.appendChild(document.createTextNode(" Off on government holidays")); b.appendChild(gl);
+    return b;
   }
   drawPeople();
   var addP = el("button","ghost","+ Add a PG"); addP.type = "button"; addP.style.margin = "4px 0 18px";
@@ -8781,7 +8907,7 @@ function renderPgSetup(host){
     var cnt = {}; gIds.forEach(function(id){ cnt[id] = 0; });
     rows.forEach(function(r){ if (!r.gone && cnt.hasOwnProperty(r.group)) cnt[r.group]++; });
     var small = gIds.reduce(function(a, b){ return cnt[b] < cnt[a] ? b : a; }, gIds[0]);
-    rows.push({name:"", orig:null, group:small, join:"", phone:"", before:"", asOf:"", leave:"", gone:false, fresh:true});
+    rows.push({name:"", orig:null, group:small, join:"", phone:"", before:"", asOf:"", leave:"", gone:false, fresh:true, fix:null});
     drawPeople();
     var ins = plist.querySelectorAll("input.pname2"); if (ins.length) ins[ins.length-1].focus();
   };
@@ -8797,7 +8923,7 @@ function renderPgSetup(host){
   var zl = document.createElement("datalist"); zl.id = "zoneList";
   ["red","green","off","other"].forEach(function(z){ zl.appendChild(opt(z, z)); });
   host.appendChild(zl);
-  var srows = CFG.slots.map(function(s){
+  var srows = CFG.slots.filter(function(s){ return !s.fixed; }).map(function(s){      /* the ones made for a fixed duty are set on the person */
     var m = /^\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s*$/.exec(s.time || "");
     return {k:s.k, label:s.label, short:s.short, zone:s.zone, from:m ? pad5(m[1]) : "", to:m ? pad5(m[2]) : "",
             text:m ? "" : (s.time || ""), fresh:false, gone:false};
@@ -8842,7 +8968,7 @@ function renderPgSetup(host){
   host.appendChild(el("h3", "sethead", "What each group does, in turn"));
   host.appendChild(el("p","note","The shifts each group works through, in order, and how many days each lasts. "
     + "Each PG in the group starts at a different point of this turn."));
-  var grows = groups.map(function(g){ return {id:g.id, label:g.label || g.id, days:String(g.blockDays || 1), blocks:(g.blocks||[]).slice()}; });
+  var grows = groups.map(function(g){ return {id:g.id, label:groupName(g, start), days:String(g.blockDays || 1), blocks:(g.blocks||[]).slice()}; });
   var glist = el("div","plist2"); host.appendChild(glist);
   function slotChoices(){
     return srows.filter(function(s){ return !s.gone; }).map(function(s){
@@ -8870,6 +8996,7 @@ function renderPgSetup(host){
         li.appendChild(s); li.appendChild(x); steps.appendChild(li);
       });
       c.appendChild(steps);
+      if (!G.blocks.length) c.appendChild(el("p","note","No turns yet: everybody in " + G.label + " has the same duty every week. Add steps here when they start taking turns."));
       var ad = el("button","ghost","+ Add a step"); ad.type = "button";
       ad.onclick = function(){ var ch = slotChoices(); if (ch.length){ G.blocks.push(ch[0].k); drawGroups(); } };
       c.appendChild(ad);
@@ -8974,12 +9101,14 @@ function renderPgSetup(host){
       slots.push({k:k, label:lab, short:sh, zone:z, time:tm});
     });
     if (OFFICE) slots = CFG.slots;
+    else CFG.slots.forEach(function(x){ if (x.fixed) slots.push(x); });
     if (!slots.some(function(s){ return s.k === "OFF"; }) && CFG.slots.some(function(s){ return s.k === "OFF"; }))
       problems.push("the Off shift cannot be removed");
     /* the turn of each group */
     if (!OFFICE) grows.forEach(function(G){
       var bl = G.blocks.map(function(k){ return newKey[k] || k; });
-      if (!bl.length) problems.push(G.label + " has no steps");
+      var idle = rows.filter(function(r){ return !r.gone && r.group === G.id && !r.fix; });
+      if (!bl.length && idle.length) problems.push("choose the duty of " + idle.map(function(r){ return "Dr " + title(r.name); }).join(", ") + ": " + G.label + " has no turns yet");
       if (bl.some(function(k){ return !slots.some(function(s){ return s.k === k; }); })) problems.push(G.label + " uses a shift that is removed");
       var d = parseInt(G.days, 10);
       if (isNaN(d) || d < 1 || d > 7) problems.push(G.label + ": days each should be 1 to 7");
@@ -9004,6 +9133,12 @@ function renderPgSetup(host){
         else if (r.join && r.leave < r.join) problems.push(title(n) + " leaves before joining");
         else lv[n] = r.leave;
       }
+      if (r.group === "NEW" && !/^\d{4}-\d{2}-\d{2}$/.test(r.join || "")) problems.push(title(n) + ": put the joining date - the new batch starts that day");
+      if (r.group === "NEW" && !r.fix) problems.push(title(n) + ": a new batch has no turns yet, so choose \"Fixed week\"");
+      if (r.fix){
+        if (!r.fix.days.some(Boolean)) problems.push(title(n) + ": tick at least one duty day");
+        r.fix.days.forEach(function(t){ var m = /^(\d\d:\d\d)-(\d\d:\d\d)$/.exec(t); if (t && (!m || m[2] <= m[1])) problems.push(title(n) + ": check the hours of the weekly duty"); });
+      }
     });
     var anPh = {};
     if (!OFFICE) Object.keys(aph).forEach(function(n){ var ph = String(aph[n]||"").replace(/[\s\-()]/g, "");
@@ -9027,6 +9162,45 @@ function renderPgSetup(host){
       next.annualLeave = al;
       next.slots = slots;
     }
+    /* a new batch: a group of its own, and every PG year moves up from that day.
+       Only the names change - each group keeps its people, its order and its turns. */
+    var fresh1 = rows.filter(function(r){ return !r.gone && r.clean && r.group === "NEW"; });
+    var nid = "";
+    if (fresh1.length){
+      var day1 = fresh1.map(function(r){ return r.join; }).sort()[0];
+      nid = "B" + day1.replace(/-/g, "");
+      while (next.groups.some(function(g){ return g.id === nid; })) nid += "x";
+      next.groups.forEach(function(g){ if (isTeamGroup(g)) return; var t = groupName(g, msOf(day1)), u = upOne(t); if (u === t) return;
+        g.labels = (g.labels || [{from:CFG.epoch, label:t}]).filter(function(x){ return x.from < day1; }).concat([{from:day1, label:u}]); g.label = u; });
+      next.groups.push({id:nid, label:"PG1", labels:[{from:day1, label:"PG1"}], blockDays:1, phase:0, blocks:[], revisions:[]});
+    }
+    var ids2 = nid ? gIds.concat([nid]) : gIds, grows2 = nid ? grows.concat([{id:nid, cleanBlocks:[], cleanDays:1}]) : grows;
+    /* the fixed duties, by name: from the joining date for a newcomer, else from the date at the foot */
+    next.fixed = JSON.parse(JSON.stringify(CFG.fixed || {}));
+    var startOf = {};
+    rows.forEach(function(r){
+      if (r.gone || !r.clean) return;
+      if (r.orig && r.orig !== r.clean && next.fixed[r.orig]){ next.fixed[r.clean] = next.fixed[r.orig]; delete next.fixed[r.orig]; }
+      if (OFFICE) return;
+      if (r.starts && r.starts > from) startOf[r.clean] = r.starts;
+      var d = r.fresh && r.join ? r.join : r.starts && r.starts > from ? r.starts : from, z = r.fix && r.fix.zone, now = r.fix ? JSON.stringify([z, r.fix.days, !!r.fix.gh]) : "", had = next.fixed[r.clean] || [];
+      if (r.fresh && r.join) startOf[r.clean] = r.join;
+      if (r.fix ? now === r.fix.was : !had.length) return;
+      had = had.filter(function(p){ return p.from < d; }).map(function(p){ if (!p.to || p.to >= d) p.to = iso(msOf(d) - DAY); return p; });
+      if (r.fix){
+        var k = z === "red" ? "DR" : z === "green" ? "DG" : "DO", hrs = r.fix.days.filter(Boolean).sort(function(a, b){
+          return r.fix.days.filter(function(x){ return x === b; }).length - r.fix.days.filter(function(x){ return x === a; }).length; })[0];
+        if (!next.slots.some(function(x){ return x.k === k && x.fixed; })){
+          while (next.slots.some(function(x){ return x.k === k; })) k += "F";
+          var at = -1, ns = {k:k, label:"Day" + (z === "red" ? " Red" : z === "green" ? " Green" : " duty"), short:k, zone:z, time:hrs, fixed:true};
+          next.slots.forEach(function(x, i){ if (at < 0 && (x.k === "OFF" || pad5((x.time || "").split("-")[0]) > hrs.slice(0, 5))) at = i; });   /* beside the shifts that start with it */
+          if (at < 0) next.slots.push(ns); else next.slots.splice(at, 0, ns);
+        }
+        had.push({from:d, to:"", slot:k, days:r.fix.days.slice(), gh:!!r.fix.gh});
+      }
+      if (had.length) next.fixed[r.clean] = had; else delete next.fixed[r.clean];
+    });
+    if (!Object.keys(next.fixed).length) delete next.fixed;
     next.leaving = lv;
     next.phones = JSON.parse(JSON.stringify(CFG.phones || {}));
     rows.forEach(function(r){
@@ -9036,21 +9210,29 @@ function renderPgSetup(host){
     });
     /* who is in each group from the date given, and from each leaving day on:
        the order is kept, newcomers go to the end */
-    var order = {}; gIds.forEach(function(id){ order[id] = []; });
-    rows.forEach(function(r){ if (!r.gone && r.clean) order[r.group].push(r.clean); });
+    var order = {}; ids2.forEach(function(id){ order[id] = []; });
+    rows.forEach(function(r){ if (!r.gone && r.clean) order[r.group === "NEW" ? nid : r.group].push(r.clean); });
     var cuts = [from];
     Object.keys(lv).forEach(function(n){ var d = iso(msOf(lv[n]) + DAY); if (d > from && cuts.indexOf(d) < 0) cuts.push(d); });
+    Object.keys(startOf).forEach(function(n){ if (startOf[n] > from && cuts.indexOf(startOf[n]) < 0) cuts.push(startOf[n]); });
     cuts.sort();
     next.groups.forEach(function(G){
-      var gr = null; grows.forEach(function(x){ if (x.id === G.id) gr = x; });
+      var gr = null; grows2.forEach(function(x){ if (x.id === G.id) gr = x; });
       if (!gr) return;
       if (!OFFICE){ G.blocks = gr.cleanBlocks; G.blockDays = gr.cleanDays; }
       var revs = (G.revisions || []).filter(function(r){ return r.from < from; });
       var last = JSON.stringify(membersOn(G, msOf(from) - DAY));
       cuts.forEach(function(d){
-        var mem = order[G.id].filter(function(n){ return !(lv[n] && lv[n] < d); });
+        var mem = order[G.id].filter(function(n){ return !(lv[n] && lv[n] < d) && !(startOf[n] && d < startOf[n]); });
         if (JSON.stringify(mem) === last) return;
         revs.push({from:d, members:mem}); last = JSON.stringify(mem);
+      });
+      /* somebody who joined before today: on the list from the joining day, after the others */
+      order[G.id].forEach(function(n){
+        var j = startOf[n]; if (!j || j >= from) return;
+        if (!revs.some(function(r){ return r.from === j; })){ var b0 = pickRev(revs, msOf(j)); revs.push({from:j, members:b0 ? b0.members.slice() : []}); }
+        revs.forEach(function(r){ if (r.from >= j && r.members.indexOf(n) < 0) r.members.push(n); });
+        revs.sort(function(x, y){ return x.from < y.from ? -1 : 1; });
       });
       G.revisions = revs;
     });
@@ -9143,7 +9325,8 @@ function renderPgAdvanced(host){
   function collectGroups(boxes){
     return boxes.map(function(b){
       var G = JSON.parse(JSON.stringify(b.g));
-      G.label = b.label.input.value.trim() || G.label;
+      var nl = b.label.input.value.trim(), sh0 = groupName(G);
+      if (nl && nl !== sh0){ G.label = nl; if (G.labels && G.labels.length) G.labels[G.labels.length - 1].label = nl; }
       var bd = parseInt(b.blockDays.input.value,10);
       if (!isNaN(bd) && bd>=1) G.blockDays = bd;
       var blocks = b.blocks.input.value.split(/[,\n]+/).map(function(x){return x.trim().toUpperCase();}).filter(Boolean);
@@ -9189,10 +9372,10 @@ function renderPgAdvanced(host){
     var card = el("div","card"); card.style.marginBottom="14px";
     var h = el("div");
     h.style.cssText="font-family:'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.1em;font-weight:600;font-size:13px;margin-bottom:10px";
-    h.textContent = "Group: " + g.label;
+    h.textContent = "Group: " + groupName(g);
     card.appendChild(h);
     var row = el("div","inline");
-    var fLabel = line("Name of this group", g.label);
+    var fLabel = line("Name of this group", groupName(g));
     var fBlock = line("Days per block", String(g.blockDays), "2 = two-day blocks");
     row.appendChild(fLabel); row.appendChild(fBlock);
     card.appendChild(row);
@@ -9333,7 +9516,9 @@ function renderPgAdvanced(host){
       if (k === "LEAVE" || k === "RELIEVED" || k === "ABSENT"){ problems.push("Duty slots: " + k + " is used by the roster itself"); return; }
       if (seenK[k]){ problems.push("Duty slots: " + k + " listed twice"); return; }
       seenK[k] = 1;
+      var fxd = CFG.slots.some(function(x){ return x.k === k && x.fixed; });
       slotsOut.push({
+        fixed: fxd || undefined,
         k: k,
         label: (bits[0]||k).trim() || k,
         short: (bits[1]||k).trim() || k,
@@ -9347,7 +9532,8 @@ function renderPgAdvanced(host){
     next.groups = JSON.parse(JSON.stringify(DRAFT));
     gBoxes.forEach(function(b, gi){
       var G = next.groups[gi];
-      G.label = b.label.input.value.trim() || G.label;
+      var nl = b.label.input.value.trim(), sh0 = groupName(G);
+      if (nl && nl !== sh0){ G.label = nl; if (G.labels && G.labels.length) G.labels[G.labels.length - 1].label = nl; }
       var bd = parseInt(b.blockDays.input.value,10);
       if (!isNaN(bd) && bd>=1) G.blockDays = bd;
       var blocks = b.blocks.input.value.split(/[,\n]+/).map(function(s){return s.trim().toUpperCase();}).filter(Boolean);
@@ -9377,6 +9563,7 @@ function renderPgAdvanced(host){
       var members = b.members.input.value.split(/[,\n]+/).map(function(s){return s.trim().toUpperCase();}).filter(Boolean);
       if (!members.length)
         problems.push(G.label + ": no people listed yet");
+      else if (!blocks.length && members.every(function(m){ return fixedPlan(m, msOf(todayKey())); })) {}      /* fixed duties, no turns */
       else if (blocks.length !== members.length)
         problems.push(G.label + ": " + members.length + " people but " + blocks.length + " blocks - they must match");
       var dup = {}, d2 = [];
@@ -9511,12 +9698,12 @@ function pdfFull(fromMs, toMs){
   var doc = new PDFDoc(842, 595);
   pdfHeader(doc, CFG.dept.title, fmt(days[0]) + " to " + fmt(days[days.length-1]));
   var usable = 842 - 52, dateW = 54;
-  var per = Math.floor((usable - dateW) / CFG.slots.length);
+  var cols = slotsOver(days), per = Math.floor((usable - dateW) / cols.length);
   var x0 = 26, y = 76, x = x0;
   function colHeads(){
     x = x0;
     doc.text(x, y, 7.5, true, "DATE", GREY); x += dateW;
-    CFG.slots.forEach(function(s){
+    cols.forEach(function(s){
       doc.text(x, y, 7.5, true, (s.label + " " + s.time).toUpperCase(), GREY);
       x += per;
     });
@@ -9548,10 +9735,11 @@ function pdfFull(fromMs, toMs){
       doc.text(x, y+8, 6, false, ht, GREY);
     }
     x += dateW;
-    CFG.slots.forEach(function(s){
+    cols.forEach(function(s){
       var line = hasTeams() ? slotText(eff, s.k, ms)
         : inSlot(eff, s.k).map(function(n){
-            return "Dr " + title(n) + (isCovering(eff,n,s.k)? " (cov)" : "");
+            var fw = s.fixed && slotTimeOn(s.k, ms, n) !== s.time ? hm(slotTimeOn(s.k, ms, n)) : s.k === "OFF" && offWhy(n, ms) ? (offWhy(n, ms) === "holiday" ? "hol" : offWhy(n, ms)) : "";
+            return "Dr " + title(n) + (isCovering(eff,n,s.k)? " (cov)" : "") + (fw ? " (" + fw + ")" : "");
           }).join(", ");
       doc.text(x, y, 7.5, false, line, s.k==="OFF" ? GREY : INK);
       x += per;
@@ -9698,7 +9886,7 @@ function pdfLeaveApplication(n, run){
   y += 30;
   field("Name:", "Dr " + title(n), L, 250, y);
   var g = groupOf(n, run.from);
-  field("Designation / Year:", g ? g.label : "", L+265, R-L-265, y);
+  field("Designation / Year:", g ? groupName(g, run.from) : "", L+265, R-L-265, y);
 
   /* Total days as the balance counts them: a night is 2 (Dr Vivek, 1 Dec 2026). */
   var fc = formDayCount(n, run);
@@ -9775,12 +9963,12 @@ function pdfLeaveApplication(n, run){
     doc.text(cols[0], y, 9, false, d.getUTCDate() + " " + MON[d.getUTCMonth()] + " (" + DOW[d.getUTCDay()] + ")", INK);
     if (!meta || slot === "OFF"){
       doc.text(cols[1], y, 9, false, "-", GREY);
-      doc.text(cols[2], y, 9, false, slot === "OFF" ? "Night off" : "-", GREY);
-      doc.text(cols[3], y, 9, false, slot === "OFF" ? "post-duty rest" : "-", GREY);
+      doc.text(cols[2], y, 9, false, slot === "OFF" ? (offWhy(n, ms) ? "Off" : "Night off") : "-", GREY);
+      doc.text(cols[3], y, 9, false, slot === "OFF" ? (offWhy(n, ms) === "holiday" ? ghName(iso(ms)) : offWhy(n, ms) ? "weekly off" : "post-duty rest") : "-", GREY);
     } else {
       doc.text(cols[1], y, 9, false, meta.zone === "red" ? "Red" : meta.zone === "green" ? "Green" : "-", INK);
       doc.text(cols[2], y, 9, false, meta.label.replace(/ (Red|Green)$/, ""), INK);
-      doc.text(cols[3], y, 9, false, meta.time, INK);
+      doc.text(cols[3], y, 9, false, slotTimeOn(slot, ms, n), INK);
     }
     var cov = DATA.leaves[safeId(n.toLowerCase(), iso(ms))];
     if (cov && cov.coveredBy)
@@ -10072,8 +10260,11 @@ function pdfRegister(fromMs, toMs){
    minimum - a month boundary can cut one duty off. Leave is not a shortfall;
    an absence is. */
 var WEEK_MIN = 42, WEEK_MAX = 48;
-function slotHrs(k){ var h = slotHours(k); return h ? h[1] - h[0] : 0; }
-function dayHours(eff, n){ return dutiesOf(eff, n).reduce(function(t, k){ return t + slotHrs(k); }, 0); }
+function slotHrs(k, ms, n){
+  if (ms != null && k && slotMeta(k).fixed){ var f = slotTimeOn(k, ms, n).split("-").map(function(x){ var a = x.split(":"); return +a[0] + (+a[1] || 0) / 60; }); return f.length === 2 ? f[1] - f[0] : 0; }
+  var h = slotHours(k); return h ? h[1] - h[0] : 0;
+}
+function dayHours(eff, n, ms){ return dutiesOf(eff, n).reduce(function(t, k){ return t + slotHrs(k, ms, n); }, 0); }
 function longestDuty(){ return CFG.slots.reduce(function(m, s){ return Math.max(m, slotHrs(s.k)); }, 0); }
 /* Hours over a stretch of days, for everyone: {NAME: {worked, leave, absent, days}} */
 function hoursOver(days){
@@ -10085,10 +10276,10 @@ function hoursOver(days){
       if (d == null) continue;
       var r = out[n] || (out[n] = {worked:0, leave:0, absent:0, days:0, base:0});
       r.days++;
-      r.worked += dayHours(e, n);
-      r.base += slotHrs(baseDuty(n, ms) || "");    /* what the cycle alone gives */
-      if (d === "LEAVE") r.leave += slotHrs(baseDuty(n, ms) || "");
-      if (d === "ABSENT") r.absent += slotHrs(baseDuty(n, ms) || "");
+      r.worked += dayHours(e, n, ms);
+      r.base += slotHrs(baseDuty(n, ms) || "", ms, n);    /* what the cycle alone gives */
+      if (d === "LEAVE") r.leave += slotHrs(baseDuty(n, ms) || "", ms, n);
+      if (d === "ABSENT") r.absent += slotHrs(baseDuty(n, ms) || "", ms, n);
     }
   });
   return out;
@@ -10212,12 +10403,12 @@ function attendanceData(fromMs, toMs){
     rows[n] = {name:n, group:(vis ? visLabel(vis, " ") + " / " : "") + (groupLabel(n, fromMs) || groupLabel(n, toMs) || (vis && vis.group) || ""),
                marks:[], tot:{P:0,O:0,L:0,H:0,W:0,A:0,R:0}, hours:0};
   });
-  effs.forEach(function(e){
+  effs.forEach(function(e, di){
     people.forEach(function(n){
       var m = attMark(e, n);
       rows[n].marks.push(m);
       if (m) rows[n].tot[m]++;
-      rows[n].hours += dayHours(e, n);
+      rows[n].hours += dayHours(e, n, days[di]);
     });
   });
   /* leave balance and leave awaiting approval, as they stand today, out of
@@ -10574,7 +10765,7 @@ function renderSpec(){
   var ms = msOf(todayKey());
   CFG.groups.forEach(function(g){
     var d = el("div");
-    d.appendChild(el("h3", null, g.label));
+    d.appendChild(el("h3", null, groupName(g)));
     var p = el("p");
     var counts = {};
     g.blocks.forEach(function(k){ counts[k] = (counts[k]||0)+1; });
@@ -10598,10 +10789,12 @@ function renderSpec(){
       });
       d.appendChild(cards);
     }
+    var fx = membersOn(g, ms).filter(function(n){ return fixedPlan(n, ms); });
+    if (!isTeamGroup(g)) fx.forEach(function(n){ p.appendChild(document.createTextNode("Dr " + title(n) + ": " + planText(fixedPlan(n, ms)))); p.appendChild(el("br")); });
     var small = el("span", null, (isTeamGroup(g)
         ? peopleOf(g, Math.max(ms, msOf(CFG.epoch))).length + " people in " + teamsOn(g, Math.max(ms, msOf(CFG.epoch))).length + " groups · "
-        : membersOn(g, ms).length + " people · ")
-      + (g.blocks.length * g.blockDays) + "-day cycle");
+        : membersOn(g, ms).length + (membersOn(g, ms).length === 1 ? " person · " : " people · "))
+      + (g.blocks.length ? (g.blocks.length * g.blockDays) + "-day cycle" : "fixed duty"));
     small.style.color = "var(--muted)";
     p.appendChild(small);
     d.appendChild(p);
