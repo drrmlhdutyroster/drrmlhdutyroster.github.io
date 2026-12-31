@@ -828,6 +828,8 @@ button.small{padding:4px 10px;font-size:13px;min-height:0}
   .ptable.jrsetup input, .ptable.jrsetup select{width:100%;min-width:0;box-sizing:border-box}
   .jrsetup-scroll{overflow:visible}
 }
+.reqdays{display:block;color:var(--muted);font-weight:400;font-size:12px}
+.nonotice{margin:0 0 6px}
 .reqst.declined{color:var(--warn-ink)}
 .reqst.approved{color:var(--green-ink)}
 .cmox{background:transparent;border:1px solid var(--rule);border-radius:999px;font:inherit;font-size:12px;line-height:1;padding:3px 7px;color:var(--muted);cursor:pointer}
@@ -5430,7 +5432,7 @@ function approveAllBar(groups){
   return bar;
 }
 var SOON_NOW = [];   /* the urgent requests showing now (their first ids) */
-function apprFolded(){ try { var v = localStorage.getItem(lsName("rml_appr_folded")); return v ? JSON.parse(v) : null; } catch(e){ return null; } }
+var APPR_TAPPED = false;   /* HOD Sir opened "Needs you" himself on this visit */
 function renderApprovals(){
   var sec = document.getElementById("apprSec"),
       btn = document.getElementById("apprToggle"),
@@ -5451,6 +5453,7 @@ function renderApprovals(){
     box.hidden = false;
     if (btn) btn.setAttribute("aria-expanded","true");
   }
+  if (HOD && box && !APPR_TAPPED && !box.hidden){ box.hidden = true; if (btn) btn.setAttribute("aria-expanded","false"); }
   if (btn){
     btn.textContent = groups.length
       ? (HOD ? "Needs you \u00B7 " : "") + groups.length + (groups.length === 1 ? " request awaiting approval" : " requests awaiting approval")
@@ -5475,9 +5478,7 @@ function renderApprovals(){
   var soon = groups.filter(function(g){ return startsIn(g) <= 2; });
   SOON_NOW = soon.map(function(g){ return String((g.ids && g.ids[0]) || g.id || ""); });
   if (HOD && soon.length){
-    /* open by itself only if Sir has not folded it, or a new urgent request has come since */
-    var fd = apprFolded(), fresh = !fd || SOON_NOW.some(function(id){ return fd.indexOf(id) < 0; });
-    if (box && box.hidden && fresh){ box.hidden = false; if (btn) btn.setAttribute("aria-expanded","true"); }
+    /* it never opens by itself (Dr Vivek, 31 Dec 2026): the line says how many start soon */
     if (btn) btn.textContent += " - " + soon.length + " start" + (soon.length === 1 ? "s" : "") + " soon";
     var al = el("div","soonbox");
     al.appendChild(el("b", null, soon.length === 1 ? "1 leave starts soon - please decide" : soon.length + " leaves start soon - please decide"));
@@ -5575,9 +5576,8 @@ function wireApprovals(){
       var open = box.hidden;
       box.hidden = !open;
       btn.setAttribute("aria-expanded", open?"true":"false");
-      /* folded by hand: it stays folded (Dr Vivek, 28 Nov 2026). Remember which urgent
-         requests were there, so only a NEW one opens it again. */
-      try { localStorage.setItem(lsName("rml_appr_folded"), open ? "" : JSON.stringify(SOON_NOW)); } catch(e){}
+      /* open only while Sir has it open: every new visit starts folded */
+      APPR_TAPPED = open;
     };
   }
   if (save) save.onclick = function(){
@@ -8036,12 +8036,14 @@ function leaveSummaryCard(n){
   cell("absent since 1 Nov", String(absentSince(n)), absentSince(n) ? "minus" : "");
   box.appendChild(g);
   /* their requests and what HOD Sir decided, each with its form */
-  var runs = {}, k3;
+  var runs = {}, k3, wt = {};
+  leaveDays(n).forEach(function(x){ wt[x.id] = x; });           /* the days as the balance counts them */
   for (k3 in DATA.leaves){
     var l3 = DATA.leaves[k3];
     if (!l3 || l3.resident !== n) continue;
     var rk = l3.reqId || l3.date;
-    if (!runs[rk]) runs[rk] = {from:l3.date, to:l3.date, st:statusOf(l3), half:!!l3.half};
+    if (!runs[rk]) runs[rk] = {from:l3.date, to:l3.date, st:statusOf(l3), half:!!l3.half, w:0, nights:[]};
+    if (wt[k3]){ runs[rk].w += wt[k3].w; if (wt[k3].w > (l3.half ? 0.5 : 1)) runs[rk].nights.push(l3.date); }
     if (l3.date < runs[rk].from) runs[rk].from = l3.date;
     if (l3.date > runs[rk].to) runs[rk].to = l3.date;
   }
@@ -8053,6 +8055,8 @@ function leaveSummaryCard(n){
       var row = el("div","apformrow");
       var st = r.st === "pending" ? "awaiting approval" : r.st === "declined" ? "not approved" : "approved \u2713";
       row.appendChild(el("span", "reqst " + r.st, fmt(msOf(r.from)) + (r.to !== r.from ? " \u2013 " + fmt(msOf(r.to)) : "") + (r.half ? " (half)" : "") + " \u00B7 " + st));
+      if (r.st !== "declined" && r.from >= clStart(n)) row.firstChild.appendChild(el("small","reqdays", "Counts " + fmtBal(r.w) + (r.w === 1 || r.w === 0.5 ? " day" : " days")
+        + (r.nights.length ? ": night duty" + (r.nights.length > 1 || r.from !== r.to ? " on " + r.nights.sort().map(function(d){ return fmt(msOf(d)).replace(/ \d+$/, ""); }).join(", ") : "") + " counts double" : r.w === 0 ? " - came on duty, or was off" : "")));
       if (r.st !== "declined"){
         var fb4 = el("button","formbtn","Form"); fb4.type = "button";
         fb4.onclick = function(){ downloadLeaveForm(n, msOf(r.from)); };
@@ -11158,7 +11162,7 @@ function renderNotices(){
   var v = noticeViewer();
   var list = NOTICES || [];
   var cur = list.filter(function(n){ return !n.old; }), old = list.filter(function(n){ return n.old; });
-  sec.hidden = GATED || v === "nursing" || (!HOD && !cur.length);
+  sec.hidden = GATED || v === "nursing" || (!HOD && !NOTICES);        /* not before the list has come */
   var nb = document.getElementById("noticeNew");
   if (nb){ nb.hidden = !HOD || !!NOTICE_FORM; nb.onclick = function(){ noticeStartForm(null); }; }
   if (sec.hidden) return;
@@ -11166,6 +11170,7 @@ function renderNotices(){
   if (NOTICE_FORM) host.appendChild(noticeFormBox());
   if (!cur.length && HOD && !NOTICE_FORM)
     host.appendChild(el("p","hint","No notices up. Tap + New notice to put one up for the JRs, PGs, CMOs or faculty."));
+  if (!cur.length && !HOD) host.appendChild(el("p","hint nonotice","No notices now."));
   cur.forEach(function(n){ host.appendChild(noticeItem(n)); });
   if (HOD && old.length){
     var d = document.createElement("details"); d.className = "noticeold";
@@ -11422,7 +11427,7 @@ function noticePost(){
 }
 
 /* ---------- the makeover: what needs action first, the rest folded ----------
-   HOD Sir: "Needs you" (only when something waits) -> notices -> on duty today
+   HOD Sir: notices -> "Needs you" (only when something waits, folded) -> on duty today
    -> roster -> everything else folded. For everyone: rules, notes, cover
    balance, the at-a-glance summary and the PDF tools open on a tap. */
 var FOLD_OPEN = {};
@@ -11460,10 +11465,10 @@ function rowMore(tr){
 }
 function makeoverLayout(){
   var $ = function(id){ return document.getElementById(id); };
-  /* HOD Sir's order: Needs you, notices, today, roster */
+  /* HOD Sir's order: notices, Needs you (folded), today, roster (31 Dec 2026) */
   if (HOD){
     var ap = $("apprSec"), ns = $("noticeSec");
-    if (ap && ns && ap.nextElementSibling !== ns) ns.parentNode.insertBefore(ap, ns);
+    if (ap && ns && ns.nextElementSibling !== ap) ns.parentNode.insertBefore(ap, ns.nextElementSibling);
     var rs = $("rosterSec"), tc = $("toolsCard");
     if (rs && tc && rs.nextElementSibling !== tc) rs.parentNode.insertBefore(tc, rs.nextElementSibling);
   }
